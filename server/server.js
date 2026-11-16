@@ -303,14 +303,6 @@ app.use((req, res, next) => {
   next();
 });
 
-app.post('/api/set-config', (req, res) => {
-  res.json({
-    success: true,
-    deprecated: true,
-    message: 'Request-scoped routing is active. /api/set-config is no longer used by the relay.'
-  });
-});
-
 // IMPORTANT: This is the main chat endpoint that TRAILS-Chatbot uses
 app.post('/chat', chatRateLimit, sessionRateLimit, async (req, res) => {
   try {
@@ -896,19 +888,6 @@ app.post('/api/test-api-key', async (req, res) => {
 
     return res.status(500).json({ error: `Provider request failed: ${upstreamMessage}` });
   }
-});
-
-// WebLLM API endpoint for client-side initialization
-app.get('/api/webllm/models', (req, res) => {
-  // Return a list of available WebLLM models
-  res.json({
-    models: [
-      { id: 'Llama-3-8B-Instruct', size: '4.1 GB', quantized_size: '2.2 GB' },
-      { id: 'Gemma-2B-Instruct', size: '2.5 GB', quantized_size: '1.3 GB' },
-      { id: 'Mistral-7B-Instruct', size: '4.5 GB', quantized_size: '2.4 GB' },
-      { id: 'Phi-3-Mini-4K', size: '2.0 GB', quantized_size: '1.1 GB' }
-    ]
-  });
 });
 
 app.get('/api/ollama/api/tags', async (req, res) => {

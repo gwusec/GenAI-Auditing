@@ -1,7 +1,8 @@
 name: CI
 
-# Phase 0 CI scaffold. Runs lint (if configured), tests, and a production build
-# on pushes and pull requests to the main branches.
+# Lint, tests, production build and a relay load check on every push/PR,
+# plus a separate dependency-audit job so a new advisory shows up on its own
+# instead of looking like a broken build.
 on:
   push:
     branches: [main, main-refactor]
@@ -13,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [20.x, 22.x]
+        node-version: [22.x, 24.x]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -23,12 +24,46 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
 
-      - name: Install dependencies
+      - name: Install app dependencies
         run: npm ci
+
+      - name: Lint
+        run: npm run lint
 
       - name: Test
         run: npm test
 
       - name: Build
         run: npm run build
+
+      - name: Install relay dependencies
+        working-directory: server
+        run: npm ci --omit=dev
+
+      - name: Relay loads
+        working-directory: server
+        # Requiring the module (without starting the listener) catches syntax
+        # errors and missing dependencies in the production relay.
+        run: node -e "require('./server.js')"
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+
+      - name: Audit app dependencies
+        run: npm audit --audit-level=high
+
+      - name: Audit relay dependencies
+        working-directory: server
+        run: npm audit --audit-level=high

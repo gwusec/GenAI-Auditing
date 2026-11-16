@@ -8,7 +8,7 @@
 # Build context = repo root:  docker build -f self-host/Dockerfile ..
 
 # ---------- build stage ----------
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
 
 # Supabase + feature flags baked into the static bundle
@@ -37,7 +37,7 @@ COPY . .
 RUN npm run build
 
 # ---------- run stage ----------
-FROM node:20-alpine AS run
+FROM node:22-alpine AS run
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000

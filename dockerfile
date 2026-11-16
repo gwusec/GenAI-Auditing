@@ -2,7 +2,7 @@
 # `docker compose up --build` does everything — no host-side `npm run build` needed.
 
 # --- Build stage: compile the Vite frontend ---
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
 
 # Feature 0 (accounts/roles/studies) is opt-in and inlined by Vite at build time.
@@ -33,7 +33,7 @@ COPY . .
 RUN npm run build
 
 # --- Production stage: the relay holds API keys + serves the built app ---
-FROM node:20-alpine AS production
+FROM node:22-alpine AS production
 WORKDIR /app
 
 COPY --from=build /app/build ./build

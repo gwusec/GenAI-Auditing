@@ -2,7 +2,7 @@
 //
 // BACKWARD-COMPAT SHIM (Phase 2B). The persistence logic now lives behind the
 // ConversationStore seam (./stores). This module preserves the historical
-// `db.*` API so existing imports (ConversationHandler, FinalAssessment) keep
+// `db.*` API so existing imports (ConversationHandler) keep
 // working unchanged, while delegating to whichever store the factory selects
 // (IndexedDB by default; Supabase when configured).
 //

@@ -3,6 +3,9 @@
   "version": "1.0.2",
   "private": true,
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "@fontsource/inter": "^5.1.0",
     "@mlc-ai/web-llm": "^0.2.84",
@@ -46,8 +49,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "start-mock-server": "node -r dotenv/config ./testing/mockServer.js",
-    "start-with-mock": "concurrently \"npm run start-mock-server\" \"npm run dev\""
+    "lint": "eslint ."
   },
   "browserslist": {
     "production": [
@@ -62,9 +64,14 @@
     ]
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.6.1",
-    "concurrently": "^9.1.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "fake-indexeddb": "^6.2.8",
+    "globals": "^17.14.0",
     "jsdom": "^25.0.1",
     "postcss": "^8.5.16",
     "tailwindcss": "^3.4.19",
