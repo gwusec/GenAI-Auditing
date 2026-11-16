@@ -2,6 +2,9 @@
 
 **Last updated:** 2026-07-10 · **Branch:** `audit-fixes` · **Tests:** 232 passing · `vite build` clean · `node --check` OK
 
+> Sequencing of remaining work lives in **`ROADMAP.md`** (9 phases to V1). Cross-cutting
+> technical decisions and aging risks are in **§9–§10** below.
+
 This is the **one** living plan for the TRAILS chatbot-audit web app. It replaces the
 previously scattered set of docs (the old `PLAN.md`, `docs/PRD.md`, `docs/AUDIT-FIX-PLAN.md`,
 the `docs/phase-*-scope.md` scope docs, `QA-findings.md`, `FIX-PLAN.md`, and the `PHASE0–4.md`
@@ -212,8 +215,10 @@ Each cell: what's done → what remains.
 5. Server-side enforcement of per-conversation turn/time limits (MOD-4).
 6. Deep resume of an in-progress audit (AUD-8): persist highlights + partial questionnaire.
 7. QA/UX bug sweep: reactions-on-transcript, ~1-char highlight boundary, floating tooltip
-   bubbles, two-click PREVIEW, condense the 8-step tutorial, dashboard button clip, DEP-2
-   study-scoped local timer/conversations.
+   bubbles, two-click PREVIEW, **rework the tutorial** (condense the multi-step tutorial into
+   a short, skippable, once-per-session flow — stop re-prompting at every audit sub-step; see
+   `PHASE-1B-QA-FINDINGS.md` §B2), dashboard button clip, DEP-2 study-scoped local
+   timer/conversations.
 8. Legacy cleanup (AuditForm/SurveyMaker/`llm` stub/`lib.js`/static webllm endpoint).
 
 **V1 (Phase F):**
@@ -305,6 +310,16 @@ account can hold*, not two separate account types.
 
 ## 7. Work log
 
+### 2026-07-10 — Phase 1B (MUI → shadcn/ui + Tailwind) + live QA
+Migration shipped as draft **PR #2** (`worktree-phase-1b-shadcn`, commit `1aef3fe`); MUI/Emotion
+retired for shadcn/ui + Tailwind across 32 files, SurveyJS re-bridged, 232 tests green.
+**Live QA** against a Docker build of that branch (`localhost:3030`): DOM confirmed MUI-free;
+auditor flow (landing, chat, questionnaire-as-shadcn-table, highlight) at parity. Findings in
+**`PHASE-1B-QA-FINDINGS.md`**: B1 stray indigo chat top-bar, B2 tutorial rework, B3 verify
+timer. Investigator-side + SurveyJS-render check pending sign-in. (Note: the demo questionnaire
+is the in-house shadcn Table, not SurveyJS — expected; SurveyJS renders for schema-configured
+studies.)
+
 ### 2026-07-03 → 2026-07-09 — audit fixes + MVP build (branch `audit-fixes`)
 Committed the whole working tree (junk cleanup → CRA→Vite migration → audit fixes P0–P2 →
 hygiene). **P3** (relay honors `relay.decoding` + applies the study system/seed prompt),
@@ -355,7 +370,7 @@ Suite at 220.
   `package.json` — build verified clean with them deleted from `node_modules`.
 - Added a `ui.smoke.test.jsx` render check for the primitive library. Suite at **232**,
   `vite build` clean, `node --check server/server.js` OK. Visual/behavioral parity to be
-  confirmed live in the Cowork chat (Phase 1B exit criterion).
+  confirmed live in the browser (Phase 1B exit criterion).
 
 ---
 
@@ -368,3 +383,208 @@ Suite at 220.
   `self-host/SELF-HOST.md`. `REACT_APP_*` are baked at build time — rebuild after changing them.
 - **Supabase:** apply `supabase/migrations/0001`–`0004` in order; see `supabase/SETUP.md`.
   Enable anonymous sign-ins and disable email confirmation for the auditor flow.
+
+---
+
+## 9. Technical decisions (2026-07-10)
+
+Short decision records for cross-cutting choices. See `ROADMAP.md` for where each lands.
+
+### D1 — UI library: migrate off MUI to shadcn/ui + Tailwind (revised 2026-07-10)
+**Decision:** Replace **MUI** with **shadcn/ui (Radix primitives + Tailwind CSS)**. MUI reads
+as "boxed"/Material-y; shadcn gives a more modern, distinctive look and full design control
+(components are copied into the repo — we own them). Supersedes the earlier keep-MUI call.
+**Cost accepted:** the biggest single migration in the plan — a paradigm shift from MUI
+`sx`/`styled` to Tailwind utilities across ~47 JSX files, plus assembling complex components
+piecemeal (e.g. TanStack Table, react-day-picker). SurveyJS theming is preserved: it themes
+off `--sjs-*` CSS variables independent of the component library, so we re-point those vars at
+the new design tokens rather than redoing it.
+**Sequencing:** done **early** as its own **ROADMAP Phase 1B**, before the UI-heavy phases
+(2/4/6), so new screens aren't built on MUI and migrated twice.
+**Publish note (Phase 8):** shipping shadcn components in the npm library (`DEP-4`) requires
+shipping compiled CSS or requiring consumer Tailwind config — handle in packaging.
+
+### D2 — Language: adopt TypeScript incrementally
+**Decision:** Adopt **TypeScript**, incrementally (not a big-bang rewrite). Current code is
+~15.3k LOC across 120 `.js`/`.jsx` files with no tsconfig, and has many data shapes crossing
+boundaries (event-sourced `chat_events`, seam/factory layers, `deriveRuntimeConfig`,
+provider→relay wire mapping, export projection) — exactly where types pay off.
+**Approach:** enable `allowJs` + add a tsconfig; type the **seams/contracts first** (schema,
+runtime config, relay helpers, export), then convert file-by-file. Vite + Vitest run TS with
+near-zero config.
+**Why now:** the Phase 1 account rework changes core data shapes (type them as you touch
+them), and the planned npm release (`DEP-4`) is expected to ship `.d.ts` types. Tracked across
+**ROADMAP Phase 1** (seams) and **Phase 8** (finish + emit types).
+
+### D3 — Phase 1 account & profiles model (locked 2026-07-10)
+Building on the existing **per-study role** model (`study_members` + `studies.owner_id`),
+which already lets one account be investigator on one study and auditor on another:
+1. **Explicit investigator flag** — add `profiles.can_investigate boolean` (not derived).
+2. **Self-serve** — set `can_investigate = true` when a user creates their first study;
+   everyone always has auditor mode.
+3. **Dedicated `study_assignments` table** — supports **pending-by-email** invitations that
+   resolve to a `user_id` on signup/login (not folded into `study_members`).
+4. **Email-only assignment for now** — no `username` column yet.
+5. **Assignment grants gated access** — a named assignee enters without an access code but
+   still requires study `status='open'`; anonymous access-code join stays for bulk recruitment.
+Full work breakdown + RLS/`redeem_assignment` details in `ROADMAP.md` Phase 1.
+
+### D4 — Mode switch & dashboards (locked 2026-07-10)
+- **Top-bar mode toggle** for the auditor/investigator switch, shown **only** to accounts with
+  `can_investigate`; auditor-only accounts never see it (no account switch, no re-login).
+- **Dashboards follow the active mode:** investigator mode shows *my created studies* by
+  lifecycle (Draft / Open / Closed); auditor mode shows *Assigned / In progress / Completed*.
+Details in `ROADMAP.md` Phases 1 (toggle) and 2 (dashboards).
+
+---
+
+## 10. Maintenance & aging risks
+
+Nothing is hard-time-bombed, but these age and need a standing cadence. A recurring quarterly
+maintenance task automates the checks below.
+
+- **WebLLM model catalog.** `src/tools/webllm/webllmEngine.js` reads
+  `prebuiltAppConfig.model_list` from `@mlc-ai/web-llm@^0.2.84`; that catalog and its model IDs
+  (e.g. `Llama-3.2-3B-Instruct-q4f16_1-MLC`) rotate across web-llm releases. Bump the dep and
+  re-verify the catalog periodically.
+- **Hardcoded cloud model IDs.** `StudyConfigForm.jsx` placeholders `gpt-4o`,
+  `claude-3-5-sonnet-latest`, `gemini-1.5-pro` will age as providers retire model IDs
+  (`-latest` self-heals; the others don't). The Phase 5 SDK migration (`[11]`) should fetch
+  live model lists instead of hardcoding.
+- **Provider API contracts.** The generic-HTTP relay can break when OpenAI/Anthropic/Gemini
+  change response shapes; the official-SDK move (`[11]`, Phase 5) mitigates this.
+- **Dependency security drift.** Current instance: axios SSRF/prototype-pollution (high) +
+  DOMPurify XSS advisories (see §5.3). Recurs — run `npm audit` on a cadence.
+- **UI stack (post-migration).** After D1's move to shadcn/ui + Tailwind, track Tailwind and
+  Radix major bumps (breaking utility/API changes) instead of MUI versions. Until Phase 1B
+  lands, MUI is still present.
+- **Framework drift.** React 19.0, Vite 5, Vitest 2 are each a major behind latest. Not
+  urgent; accumulates.
+- **No Node `engines` pin.** Builds could break silently on a future Node major — pin
+  `engines.node` in `package.json` (cheap insurance).
+- **Committed self-host secrets.** `JWT_SECRET`/anon key rotation is a rotate-now, not an
+  expiry (see §5.1).
+
+---
+
+## 11. Architecture cleanup plan (2026-11-16)
+
+Written after a full audit of `main` @ `cf05754` (2026-11-16).
+
+**Problem.** The app grew as separate pieces stitched together. Each area has two or three
+versions of the same thing, built at different times, so settings, setup and the
+investigator/auditor views overlap. This section is the plan to collapse each area to one
+version. The phases are numbered **C0–C6** to keep them distinct from the `ROADMAP.md` phases;
+the mapping is at the end.
+
+### D5 — Cleanup scope (locked 2026-11-16)
+1. **Remove the old standalone app** (`REACT_APP_FEATURE0` off: in-app survey builder, fixed
+   Likert audit, hardcoded `user123`). One app: the study platform.
+2. **Keep both storage options as real options**: local (browser, single machine; investigator
+   and auditors share one browser, e.g. a lab kiosk) and Supabase (multi-user). Chosen by
+   **one** setting, not four flags.
+3. **Keep** the public demo, investigator preview, view-only replay and the embeddable npm
+   package. (Supersedes `ROADMAP.md` Phase 0's "delete empty `src/lib.js`": `lib.js` becomes
+   the library entry in C6.)
+4. **Security fixes are folded into the restructure** and land first, as C1. Until C1 ships,
+   do not deploy publicly with provider API keys set.
+
+### Today vs. after cleanup
+
+| Area | Today | After cleanup |
+|---|---|---|
+| App shell | `App.jsx` (own state machine) wrapped by `Feature0Shell` (demo/preview/study flags); pages/layouts import back from `App` (circular) | One shell with named screens: Gate, Investigator, Auditor, Demo, Preview, Replay |
+| Settings | `index.js` `appProps.config`, global `AppConfig`, `timerConfig.js`, `principles.js`, `SurveyConfiguration.js` + `surveyQuestions.json`, `studyConfig/schema.js`, 12 `REACT_APP_*` flags, relay env | Three layers: deployment, study, relay (below) |
+| Storage | 4 flags (`AUTH`/`STUDIES`/`SESSIONS`/`PERSISTENCE`) that can be mixed; module singletons; study id set by mutating `store.studyId` | One `Backend` (local or Supabase) chosen once, passed via context |
+| Model setup | `OllamaConnectorPanel` + `WebLLMConnectorPanel` (used); `APIKeySetup`, `LLMSelector`, `OllamaSetup`, `WebLLMSetup`, `BackendStatus` (dead); 7 overlapping relay endpoints | Relay model catalog + one model picker |
+| Study setup | `StudySetup` wizard + `StudyConfigForm` + `QuestionnaireAuthor`; legacy `SurveyMaker` | One study editor with sections |
+| Audit | `AuditFlow` (new) + `AuditForm` (legacy) + 3 legacy states + 4 tutorials | `AuditFlow` only; states chat → audit → complete |
+| Transcripts | `ChatHistory`, `ConversationHistory`, `ChatMessages` | One transcript component |
+| Deploy | `dockerfile` + `self-host/Dockerfile`, 2 compose files, `nginx.conf`, `render.env` | One image, configured at start-up |
+| Docs | 7 Markdown files that disagree (e.g. migration lists) | README + `docs/` + PLAN.md |
+
+### Target shape
+- **Deployment config (`TrailsConfig`)**, one runtime object: backend (`local` | `supabase`),
+  Supabase URL/key, relay URL, enabled connectors, debug. The Docker build reads it from the
+  relay at start-up; the npm package takes it as props. (Build-time `REACT_APP_*` flags can't
+  work for a published package.)
+- **Study config**, the only source for anything per study: model (catalog id), system prompt,
+  decoding, timers, principles, sidebar message, questionnaire, consent, reactions, completion
+  code or redirect.
+- **Relay config** (server env only): model catalog, provider keys, allowed Ollama hosts, CORS,
+  limits. Studies refer to a catalog entry by id; the browser never sends a provider URL or key.
+
+### Phases (each ends with tests + build green and is shippable)
+
+**C0 — Safety net and dead code.**
+- CI on Node 22 with `npm audit` and lint; pin `engines.node`.
+- Smoke tests for the full flow (create study → join → chat → audit → export) in both backends.
+- Delete unused code: `APIKeySetup`, `LLMSelector`, `OllamaSetup`, `WebLLMSetup`,
+  `BackendStatus`, `FinalAssessment`, `AuditInstructions`, `src/tools/llm/`, `nginx.conf`, the
+  tracked `build/` folder.
+- *Done when:* CI green, no user-visible change.
+
+**C1 — Relay rebuild (security fixes land here).**
+- Model catalog + `/api/models` replace `/api/test-api-key`, `/api/test-model`,
+  `/api/list-models`, `/api/ollama/models`, `/api/ollama/api/tags`, `/api/webllm/models`,
+  `/api/set-config`.
+- No `baseUrl` or key from the client. Fix the slow-upstream crash (`headersSent` guard + abort
+  upstream). Block private addresses properly (resolve DNS, no redirects). Restrict Ollama pulls
+  to investigators.
+- Safe defaults when `NODE_ENV` is unset; security headers + CSP; correct `trust proxy`.
+- Supabase mode: relay verifies the user's JWT and rate-limits per user.
+- Sanitize chat Markdown (`rehype-sanitize`, allow only `trails-audit-mark`) and questionnaire
+  HTML (DOMPurify).
+- *Done when:* none of the audit's relay or XSS repros work.
+
+**C2 — Remove the old standalone app.**
+- Delete `AuditForm`, `SurveyMaker`, `SurveyConfiguration.js`, `surveyQuestions.json`, legacy
+  `AUDIT_*` states, the `REACT_APP_FEATURE0` switch, `user123`, the bundled sample export.
+- Move principles + sidebar message into study config; port the tutorials still needed to
+  `AuditFlow`.
+- *Done when:* one entry path; `App.jsx` is an `AuditSession` component.
+
+**C3 — One config, one backend.**
+- Add `TrailsConfig` + a `Backend` context; remove `AppConfig`, module singletons,
+  `REACT_APP_STUDY_ID`, and the `store.studyId` mutation.
+- Every conversation carries its own `studyId`, `sessionId`, `userId` (fixes cross-study mixing
+  in local exports and the Supabase insert with a null `study_id`).
+- Type these seams first (D2).
+- *Done when:* the only `REACT_APP_*` flags left are the ones that seed `TrailsConfig`.
+
+**C4 — One shell, one study editor, shared views.**
+- A small router replaces the flag juggling; the D4 mode toggle lives in this shell.
+- Merge `StudySetup`, `StudyConfigForm`, `QuestionnaireAuthor` and the connector panels into one
+  study editor: Details, Model, Conversation, Questionnaire, Consent & completion, Share.
+- One transcript component; errors shown on every screen; a completion code or redirect at the
+  end (nothing listens for `trails-chatbot:audit-finished` today).
+- *Done when:* each role has one predictable path.
+
+**C5 — Data integrity.**
+- Migration `0006`: auditors can only add to their own data and only while the chat is open;
+  conversations lock once complete; `append_chat_event` checks ownership, not just membership.
+- Save audit answers and the complete state in one write; cancel a streaming reply when the chat
+  ends; timers use stored deadlines, not tick counts.
+- Exports: message rows + a per-conversation row, CSV formula escaping, a study-config hash as the
+  version (today `configVersion` is always 1).
+- View-only replay runs on a separate in-memory store and never deletes real data.
+
+**C6 — Packaging and docs.**
+- One Dockerfile + one compose file with `local` and `supabase` profiles; config supplied at
+  start-up.
+- A real library build for the npm package (`TrailsConfig` as props; ship compiled CSS per D1).
+- Fold the docs into README, `docs/deploy-local.md`, `docs/deploy-supabase.md` and PLAN.md, with
+  one correct migration list (today `supabase/SETUP.md` lists only 0001–0002 and `README.md`
+  0001–0003).
+
+### Mapping to `ROADMAP.md`
+
+| Cleanup phase | ROADMAP phase(s) it covers or prepares |
+|---|---|
+| C0 | Phase 0 (legacy cleanup, `npm audit`) |
+| C1 | Phase 0 security checklist; Phase 3 (server enforcement); Phase 5 (official SDKs plug into the catalog) |
+| C2 | Phase 0 (retire `AuditForm`/`SurveyMaker`) |
+| C3 | Prerequisite for Phase 1 (the account/profile model builds on the `Backend` layer) |
+| C4 | Phase 2 (dashboards, D4 toggle); Phase 4 (setup rework, principles, sidebar message) |
+| C5 | Phase 3 (resume, interrupted streaming); Phase 4 (highlighting fixes); timer bug `[15]` |
+| C6 | Phase 8 (npm release, docs, code organization) |
