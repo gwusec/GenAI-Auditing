@@ -1,14 +1,12 @@
-// Feature0Context — shares the auth + study services and the current
-// session/study across the Feature 0 UI. Backend-agnostic (mock today, Supabase
-// later). Also handles the public demo (local, ephemeral) and investigator
-// preview of their own study.
+// Feature0Context — shares the signed-in user, the active study and the
+// auditor session across the Feature 0 UI. The auth / study / session services
+// come from the Backend (local or Supabase). Also handles the public demo and
+// investigator preview of their own study.
 
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { getAuthProvider } from '../tools/auth';
-import { getStudyService } from '../tools/studies';
-import { getSessionService, parseLaunchMetadata } from '../tools/sessions';
-import { setPersistenceOverride } from '../tools/stores';
+import { parseLaunchMetadata } from '../tools/sessions';
 import { deriveRuntimeConfig } from '../tools/studyConfig';
+import { useBackend } from '../backend/TrailsContext';
 
 const Feature0Context = createContext(null);
 
@@ -27,12 +25,8 @@ function clearResume() {
 }
 
 
-export function Feature0Provider({
-  children,
-  auth = getAuthProvider(),
-  studies = getStudyService(),
-  sessions = getSessionService(),
-}) {
+export function Feature0Provider({ children }) {
+  const { auth, studies, sessions } = useBackend();
   const [user, setUser] = useState(() => auth.getCurrentUser());
   const [activeStudyId, setActiveStudyId] = useState(null);
   const [activeStudy, setActiveStudy] = useState(null); // full study object (incl. config)
@@ -120,15 +114,17 @@ export function Feature0Provider({
       if (!study) { clearResume(); return; }
       try { deriveRuntimeConfig(study.config); }
       catch (_) { clearResume(); return; }
-      setPreviewMode(false);
-      setActiveStudyId(rec.studyId);
-      if (rec.consented) setConsentAgreed(true);
+      // Restore the session before entering the study: the audit session's
+      // conversations are stamped with it from the start.
       if (rec.sessionId) {
         try {
           const s = await sessions.getSession(rec.sessionId);
           if (s) setSession(s);
         } catch (_) { /* non-fatal — the audit still records conversations */ }
       }
+      setPreviewMode(false);
+      if (rec.consented) setConsentAgreed(true);
+      setActiveStudyId(rec.studyId);
     })();
   }, [user, activeStudyId, loadStudy, sessions]);
 
@@ -143,10 +139,11 @@ export function Feature0Provider({
     // Auditor sessions must always use a strictly valid, reproducible config.
     // Lenient derivation is reserved for an investigator previewing a draft.
     deriveRuntimeConfig(study.config);
-    setPreviewMode(false);
-    setActiveStudyId(studyId);
-    setConsentAgreed(false);
+    // Open the auditor session first so the audit session starts with its id.
     const s = await startSession(study || { id: studyId }, current.id, { capture: true });
+    setPreviewMode(false);
+    setConsentAgreed(false);
+    setActiveStudyId(studyId);
     // Remember the study (+ session) so a page refresh resumes it (see resume effect).
     writeResume({ studyId, sessionId: s?.id ?? null, consented: false });
     return studyId;
@@ -154,12 +151,12 @@ export function Feature0Provider({
 
   // Investigator preview: enter their own study's audit session (no code needed).
   const previewStudy = useCallback(async (study) => {
-    setPreviewMode(true);
-    setActiveStudy(study);
-    setActiveStudyId(study.id);
-    setConsentAgreed(false);
     const current = auth.getCurrentUser();
     await startSession(study, current?.id || null, { capture: false });
+    setPreviewMode(true);
+    setActiveStudy(study);
+    setConsentAgreed(false);
+    setActiveStudyId(study.id);
   }, [auth, startSession]);
 
   // Record informed consent on the current session and unlock the audit.
@@ -191,7 +188,6 @@ export function Feature0Provider({
 
   // Leave the audit session and return to the dashboard / gate.
   const exitStudy = useCallback(() => {
-    if (demoMode) setPersistenceOverride(null); // restore the configured backend
     clearResume(); // leaving the study on purpose -> don't auto-resume it
     setActiveStudyId(null);
     setActiveStudy(null);
@@ -199,12 +195,11 @@ export function Feature0Provider({
     setPreviewMode(false);
     setSession(null);
     setConsentAgreed(false);
-  }, [demoMode]);
+  }, []);
 
-  // Public demo: no account, no code. Runs locally (ephemeral) so it never
-  // touches the backend or study constraints.
+  // Public demo: no account, no code. Runs in this browser only, in its own
+  // database (see Feature0Shell), so it never touches the backend or any study.
   const startDemo = useCallback(() => {
-    setPersistenceOverride('indexeddb');
     setPreviewMode(false);
     setDemoMode(true);
   }, []);

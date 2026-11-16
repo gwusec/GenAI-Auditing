@@ -1,16 +1,19 @@
-// SessionService factory (Phase B seam entry point).
-// Defaults to the mock service; set REACT_APP_SESSIONS=supabase to use the real one.
+// Session service implementations. The app gets its session service from the Backend
+// (src/backend); this factory builds one by kind (backend + tests).
 
 import MockSessionService from './MockSessionService';
 import SupabaseSessionService from './SupabaseSessionService';
 
-let singleton = null;
-
-export function createSessionService(kind = process.env.REACT_APP_SESSIONS || 'mock', options = {}) {
+/**
+ * @param {'mock'|'local'|'supabase'} kind
+ * @param {object} [options] e.g. { client } for Supabase, { persist } for the mock
+ */
+export function createSessionService(kind = 'mock', options = {}) {
   switch ((kind || '').toLowerCase()) {
     case 'supabase':
       return new SupabaseSessionService(options);
     case 'mock':
+    case 'local':
     case '':
       return new MockSessionService({ persist: true, ...options });
     default:
@@ -18,11 +21,6 @@ export function createSessionService(kind = process.env.REACT_APP_SESSIONS || 'm
   }
 }
 
-export function getSessionService() {
-  if (!singleton) singleton = createSessionService();
-  return singleton;
-}
-
 export { MockSessionService, SupabaseSessionService };
 export { parseLaunchMetadata } from './launchMetadata';
-export default getSessionService;
+export default createSessionService;

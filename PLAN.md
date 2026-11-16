@@ -567,6 +567,20 @@ the mapping is at the end.
   in local exports and the Supabase insert with a null `study_id`).
 - Type these seams first (D2).
 - *Done when:* the only `REACT_APP_*` flags left are the ones that seed `TrailsConfig`.
+- *As built (2026-11-16):* `src/config/trailsConfig.js` (one `REACT_APP_BACKEND=local|supabase`
+  switch; the four old flags still work, with a warning), `src/backend/` (`createBackend` →
+  `{ auth, studies, sessions, conversations, relay }`, all local or all Supabase on one client;
+  `TrailsProvider` / `useBackend` / `useTrailsConfig` / `useRelayConfig`), and
+  `src/session/SessionContext.jsx` (App builds one `ConversationHandler` + API client per audit
+  session). Deleted: `AppConfig`, `db.js`, `supabaseClient.js`, every `get*()` singleton,
+  `setPersistenceOverride`, `REACT_APP_STUDY_ID`, the `store.studyId` mutation, and axios in
+  the frontend. Stores take a scope (`createConversation(scope)`, `listConversations(scope)`);
+  IndexedDB schema v2 indexes `studyId`/`sessionId` and keeps older records, which the data
+  page offers separately as "not linked to a study". The demo uses its own IndexedDB
+  (`trailsDemo`). Auditor sessions are opened before the audit session mounts, so new
+  conversations carry the session id. **D2 note:** the seams are typed with JSDoc
+  (`ConversationScope`, `ConversationStore`, `Backend`, `TrailsConfig`, `RelayClient`) rather
+  than TypeScript; TypeScript adoption stays with ROADMAP Phase 8 / C6.
 
 **C4 — One shell, one study editor, shared views.**
 - A small router replaces the flag juggling; the D4 mode toggle lives in this shell.

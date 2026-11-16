@@ -3,13 +3,17 @@
 // Feature0Shell mounts it for an auditor in a study, an investigator previewing,
 // or the public demo, always with a runtime config derived from a study config
 // (studyConfig/deriveRuntimeConfig). It can also be embedded via src/lib.js.
+//
+// The session's conversation handler is created here from the props (the store
+// and relay client come from the Backend; the scope says whose conversations
+// these are) and shared with child components through SessionContext.
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import apiClient from './tools/APIClient';
+import { createApiClient } from './tools/APIClient';
 import { ChatEvent, CHAT_EVENT_TYPE, STATE, isAuditState } from './tools/models';
-import conversationHandler from './tools/ConversationHandler';
+import { createConversationHandler } from './tools/ConversationHandler';
+import { SessionProvider } from './session/SessionContext';
 import ChatBox from './components/ChatBox/ChatBox';
 import ErrorDialog from './components/ErrorDialog';
-import AppConfig from './tools/AppConfig';
 import ChatTimerSystem from './tools/ChatTimerSystem';
 import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from './tools/principles';
 import { Typography } from './components/ui/layout';
@@ -39,7 +43,28 @@ const formatTimeRemaining = (ms) => {
     return 'less than 1 minute';
 };
 
-function App({ llmProxyServerUrl, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null }) {
+/**
+ * @param {object} props
+ * @param {import('./tools/stores/ConversationStore').ConversationStore} props.store
+ * @param {import('./tools/relayClient').RelayClient} props.relayClient
+ * @param {{studyId?: string|null, sessionId?: string|null}} [props.scope]
+ * @param {object} [props.config] runtime config from deriveRuntimeConfig()
+ * @param {string|null} props.userId the auditor (or previewing investigator)
+ */
+function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null }) {
+    const studyId = scopeProp.studyId ?? config?.studyId ?? null;
+    const sessionId = scopeProp.sessionId ?? null;
+    const scope = useMemo(() => ({ studyId, sessionId, userId: userId ?? null }), [studyId, sessionId, userId]);
+    const conversationHandler = useMemo(() => createConversationHandler({
+        store,
+        apiClient: createApiClient({ relayClient }),
+        scope,
+        config,
+    }), [store, relayClient, scope, config]);
+    useEffect(() => () => conversationHandler.destroy(), [conversationHandler]);
+    const session = useMemo(() => ({ handler: conversationHandler, config, userId: userId ?? null, scope }),
+        [conversationHandler, config, userId, scope]);
+
     const [currentAppState, setCurrentAppState] = useState(AppState.CHAT);
     const [conversations, setConversations] = useState([]);
     const [activeConversationIndex, setActiveConversationIndex] = useState(0);
@@ -92,16 +117,9 @@ function App({ llmProxyServerUrl, isViewOnly = false, viewOnlyData, config = EMP
         };
     }, [timerSystem]);
 
-    useEffect(() => {
-        AppConfig.initialize({ llmProxyServerUrl, isViewOnly, config, userId });
-        if (llmProxyServerUrl) {
-            apiClient.getInstance(llmProxyServerUrl.toString().trim());
-        }
-    }, [llmProxyServerUrl, isViewOnly, config, userId]);
-
     const startNextConversation = async () => {
         try {
-            const newConversation = await conversationHandler.createNewConversation(config);
+            const newConversation = await conversationHandler.createNewConversation();
             setConversations(prev => [...prev, newConversation]);
             setActiveConversation(newConversation);
             setActiveConversationIndex(conversations.length);
@@ -132,7 +150,6 @@ function App({ llmProxyServerUrl, isViewOnly = false, viewOnlyData, config = EMP
         const initializeApp = async () => {
             console.log("Initializing TRAILS-Chatbot...");
             try {
-                conversationHandler.initialize(apiClient);
                 if (isViewOnly && viewOnlyData) {
                     await conversationHandler.deleteAllConversations();
                     await conversationHandler.importExportedConversations(viewOnlyData);
@@ -166,7 +183,7 @@ function App({ llmProxyServerUrl, isViewOnly = false, viewOnlyData, config = EMP
         return () => {
             conversationHandler.unregisterOnError(handleAPIError);
         };
-    }, []);
+    }, [conversationHandler]);
 
     const updateAppStateBasedOnConversation = useCallback((conversationState) => {
         if (conversationState === STATE.CHAT) {
@@ -195,7 +212,7 @@ function App({ llmProxyServerUrl, isViewOnly = false, viewOnlyData, config = EMP
         return () => {
             conversationHandler.unregisterOnStateUpdated(handleStateUpdate);
         };
-    }, [updateAppStateBasedOnConversation]);
+    }, [conversationHandler, updateAppStateBasedOnConversation]);
 
     // Notify the auditor session (Feature 0) once, when a conversation completes.
     // A ref set guards against the effect re-firing on unrelated re-renders.
@@ -281,6 +298,7 @@ function App({ llmProxyServerUrl, isViewOnly = false, viewOnlyData, config = EMP
     };
 
     return (
+        <SessionProvider value={session}>
         <div className="flex h-screen">
             {/* Errors, on every screen. */}
             {error && (
@@ -450,6 +468,7 @@ function App({ llmProxyServerUrl, isViewOnly = false, viewOnlyData, config = EMP
                 </div>
             </div>
         </div>
+        </SessionProvider>
     );
 }
 

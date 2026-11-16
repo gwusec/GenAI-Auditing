@@ -1,8 +1,7 @@
 // StudyData — investigator data view for one study (DASH-1/2/3 + export). Reads
-// the study's conversations from the configured store (Supabase scopes by study
-// via RLS; local returns this browser's conversations), shows summary aggregates
-// and a per-conversation list, and downloads tidy/long CSV or JSON built from the
-// same projection (src/tools/export).
+// exactly this study's conversations from the Backend's store, shows summary
+// aggregates and a per-conversation list, and downloads tidy/long CSV or JSON
+// built from the same projection (src/tools/export).
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Box, Typography, Stack, Divider, Grid } from '../components/ui/layout';
@@ -15,7 +14,7 @@ import { Spinner } from '../components/ui/spinner';
 import {
   ArrowBack as ArrowBackIcon, Download as DownloadIcon, Refresh as RefreshIcon, Close,
 } from '../components/ui/icons';
-import { getConversationStore } from '../tools/stores';
+import { useBackend } from '../backend/TrailsContext';
 import { buildStudyExport, toTidyRows, summarizeRows } from '../tools/export';
 
 function download(filename, text, mime) {
@@ -33,37 +32,38 @@ function download(filename, text, mime) {
 const slug = (s) => (s || 'study').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export default function StudyData({ study, onBack }) {
+  const backend = useBackend();
   const [conversations, setConversations] = useState([]);
+  // Local mode only: conversations saved in this browser before conversations
+  // recorded their study. They can't be attributed, so they're offered separately.
+  const [unlinked, setUnlinked] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const store = getConversationStore();
-      try { store.studyId = study.id; } catch (_) { /* some stores freeze props */ }
-      let all = await store.getAllConversations();
-      // Best-effort study scoping for stores that don't filter server-side.
-      const scoped = all.filter((c) => !c.studyId || c.studyId === study.id);
-      setConversations(scoped.length ? scoped : all);
+      const store = backend.conversations;
+      setConversations(await store.listConversations({ studyId: study.id }));
+      setUnlinked(backend.kind === 'local' ? await store.listConversations({ studyId: null }) : []);
     } catch (err) {
       setError(err.message || 'Could not load conversations for this study.');
       setConversations([]);
     } finally {
       setLoading(false);
     }
-  }, [study.id]);
+  }, [backend, study.id]);
 
   useEffect(() => { load(); }, [load]);
 
   const rows = useMemo(() => toTidyRows(conversations), [conversations]);
   const summary = useMemo(() => summarizeRows(rows), [rows]);
 
-  const doExport = (kind) => {
-    const { csv, json } = buildStudyExport(conversations);
+  const doExport = (kind, list = conversations, name = slug(study.title)) => {
+    const { csv, json } = buildStudyExport(list);
     const stamp = new Date().toISOString().slice(0, 10);
-    if (kind === 'csv') download(`${slug(study.title)}-${stamp}.csv`, csv, 'text/csv;charset=utf-8');
-    else download(`${slug(study.title)}-${stamp}.json`, json, 'application/json');
+    if (kind === 'csv') download(`${name}-${stamp}.csv`, csv, 'text/csv;charset=utf-8');
+    else download(`${name}-${stamp}.json`, json, 'application/json');
   };
 
   return (
@@ -94,6 +94,18 @@ export default function StudyData({ study, onBack }) {
                 <Close />
               </Button>
             </div>
+          </Alert>
+        )}
+
+        {!loading && unlinked.length > 0 && (
+          <Alert variant="info" className="mb-4">
+            <AlertDescription>
+              This browser also holds {unlinked.length} older conversation{unlinked.length === 1 ? '' : 's'} saved
+              before conversations recorded their study, so {unlinked.length === 1 ? "it isn't" : "they aren't"} included above.{' '}
+              <button type="button" className="font-medium underline" onClick={() => doExport('json', unlinked, 'unlinked-conversations')}>
+                Download them (JSON)
+              </button>
+            </AlertDescription>
           </Alert>
         )}
 

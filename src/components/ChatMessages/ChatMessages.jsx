@@ -44,8 +44,7 @@ function SpeakerAvatar({ author }) {
     );
 }
 import LoadingDots from '../LoadingDots/LoadingDots';
-import conversationHandler from '../../tools/ConversationHandler';
-import AppConfig from '../../tools/AppConfig';
+import { useSession } from '../../session/SessionContext';
 import { currentReactions } from '../../tools/audit/reactions';
 import styles from './ChatMessages.module.css';
 import MarkdownContent from './MarkdownContent';
@@ -108,10 +107,10 @@ const ChatMessages = ({
 }) => {
     const messagesEndRef = useRef(null);
 
-    // Turn-level reactions (config-gated). Uses the singletons so no prop-drilling
-    // through ChatPage/ChatLayout is needed.
-    const reactionCfg = (AppConfig.getAll().config && AppConfig.getAll().config.evaluation
-        && AppConfig.getAll().config.evaluation.turnReactions) || { enabled: false, types: [] };
+    // Turn-level reactions (config-gated), from the audit session's config.
+    const { handler: conversationHandler, config: sessionConfig } = useSession();
+    const reactionCfg = (sessionConfig && sessionConfig.evaluation
+        && sessionConfig.evaluation.turnReactions) || { enabled: false, types: [] };
     const [reactions, setReactions] = useState([]);
 
     // Live streaming reply: null = idle, '' = awaiting first token (typing dots),
@@ -121,7 +120,7 @@ const ChatMessages = ({
         const cb = (content) => setStreaming(content);
         conversationHandler.registerOnStreamingUpdated(cb);
         return () => conversationHandler.unregisterOnStreamingUpdated(cb);
-    }, []);
+    }, [conversationHandler]);
 
     // Entrance animation should fire only for a genuinely new message (a live send),
     // never for the whole history on load / tab switch, and never for the bot's
@@ -141,7 +140,7 @@ const ChatMessages = ({
         const onUpd = (list) => setReactions(list || []);
         conversationHandler.on('reactionsUpdated', onUpd);
         return () => conversationHandler.removeListener('reactionsUpdated', onUpd);
-    }, [messages]);
+    }, [conversationHandler, messages]);
 
     const react = async (messageId, type, value, comment = null) => {
         const conv = conversationHandler.getActiveConversation();

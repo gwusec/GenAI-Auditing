@@ -50,7 +50,8 @@ export default [
       'react/no-unknown-property': ['error', { ignore: ['tutorial-step'] }],
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
-      'no-unused-vars': ['warn', { args: 'none', ignoreRestSiblings: true, caughtErrors: 'none' }],
+      // `import React` is conventional even with the automatic JSX runtime.
+      'no-unused-vars': ['warn', { args: 'none', ignoreRestSiblings: true, caughtErrors: 'none', varsIgnorePattern: '^React$' }],
       // Existing debt, kept visible as warnings until the code that has it is
       // rewritten (SurveyMaker goes in C2; ConversationHandler is reworked in C5;
       // the sparse timer array in index.js goes in C2/C3).

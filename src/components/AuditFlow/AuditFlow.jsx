@@ -12,8 +12,7 @@ import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Close } from '../ui/icons';
 import { cn } from '../../lib/utils';
-import conversationHandler from '../../tools/ConversationHandler';
-import AppConfig from '../../tools/AppConfig';
+import { useSession } from '../../session/SessionContext';
 import { STATE } from '../../tools/models';
 import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
 import { migrateLegacyHighlight } from '../../tools/audit/spanHighlights';
@@ -22,7 +21,7 @@ import ChatHistory from '../ChatHistory/ChatHistory';
 import markingDemo from '../../assets/tutorial-marking.mp4';
 
 export default function AuditFlow({ conversationId, onAuditComplete = () => {}, setLoading = () => {} }) {
-  const config = AppConfig.getAll().config || {};
+  const { handler: conversationHandler, config = {} } = useSession();
   const evaluation = config.evaluation || {};
   const schema = (evaluation.questionnaire && evaluation.questionnaire.schema) || null;
 
@@ -41,7 +40,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
       if (active && conv && conv.getChat) setMessages(conv.getChat());
     });
     return () => { active = false; };
-  }, [conversationId]);
+  }, [conversationHandler, conversationId]);
 
   const finish = async (questionnaireResponses = null) => {
     if (submitting) return;

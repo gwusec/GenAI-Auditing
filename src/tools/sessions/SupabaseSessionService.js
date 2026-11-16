@@ -4,7 +4,6 @@
 // investigators. Inert until a Supabase client is configured.
 
 import { BaseSessionService } from './SessionService';
-import { getSupabaseClient } from '../supabaseClient';
 
 const NEEDS_SETUP =
   'SupabaseSessionService is not configured. Set Supabase env vars and apply the ' +
@@ -31,7 +30,7 @@ function mapSession(r) {
 export class SupabaseSessionService extends BaseSessionService {
   constructor({ client = null } = {}) {
     super();
-    this.client = client || getSupabaseClient();
+    this.client = client; // the Backend's Supabase client
   }
 
   get isConfigured() { return Boolean(this.client); }

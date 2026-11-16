@@ -38,14 +38,12 @@ all data in their studies; auditors read only their own.
    psql "$DATABASE_URL" -f supabase/migrations/0001_init.sql
    ```
 3. Enable **Anonymous sign-ins** in Supabase Auth (for link/code auditors).
-4. Set env vars for the frontend:
+4. Set the frontend's build settings and rebuild:
    ```bash
+   REACT_APP_BACKEND=supabase
    REACT_APP_SUPABASE_URL=...
    REACT_APP_SUPABASE_ANON_KEY=...
-   REACT_APP_PERSISTENCE=supabase     # flips the ConversationStore factory
    ```
-5. `npm i @supabase/supabase-js` and finish `src/tools/stores/SupabaseStore.js`
-   (the method bodies are stubbed with the intended queries in comments).
 
 ## Phase E migration deltas (implied by Phase B)
 

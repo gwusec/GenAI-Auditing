@@ -21,11 +21,11 @@ import { Refresh as RefreshIcon, CheckCircle as CheckCircleIcon } from '../compo
 import {
   withStudyConfigDefaults, validateStudyConfig, modelToRelay,
   CONTROL_MODES, PROVIDER_META, REACTION_TYPES,
-  availableProviders, commercialConnectorsEnabled,
+  availableProviders,
 } from '../tools/studyConfig';
 import OllamaConnectorPanel from './OllamaConnectorPanel';
 import ServerPicker from './ServerPicker';
-import { relayFetch, useRelayConfig } from '../tools/relayClient';
+import { useBackend, useRelayConfig, useTrailsConfig } from '../backend/TrailsContext';
 import WebLLMConnectorPanel from './WebLLMConnectorPanel';
 
 const MODE_LABELS = {
@@ -90,11 +90,13 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
   // deployment unlocks the commercial cloud providers. If the current config names
   // a provider that isn't in the list (e.g. a study authored on a self-host build,
   // opened here), keep it selectable so the <select> value still renders.
-  const showSelfHostNote = !commercialConnectorsEnabled();
+  const { commercialConnectors } = useTrailsConfig();
+  const { relay } = useBackend();
+  const showSelfHostNote = !commercialConnectors;
   const providerOptions = useMemo(() => {
-    const list = availableProviders();
+    const list = availableProviders(commercialConnectors);
     return list.includes(model.provider) ? list : [model.provider, ...list];
-  }, [model.provider]);
+  }, [model.provider, commercialConnectors]);
 
   // --- Model list (populate the picker from the server) ---
   const [modelOptions, setModelOptions] = useState([]);
@@ -107,7 +109,7 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
     if ((PROVIDER_META[m?.provider] || {}).inBrowser) { setModelOptions([]); return; }
     setLoadingModels(true);
     try {
-      const resp = await relayFetch('/api/list-models', { method: 'POST', body: { relay: modelToRelay(m) } });
+      const resp = await relay.fetch('/api/list-models', { method: 'POST', body: { relay: modelToRelay(m) } });
       const data = await resp.json();
       setModelOptions(Array.isArray(data.models) ? data.models : []);
     } catch (_) {
@@ -115,7 +117,7 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
     } finally {
       setLoadingModels(false);
     }
-  }, []);
+  }, [relay]);
 
   // Load models on mount + whenever the provider changes.
   useEffect(() => { fetchModels(draft.models[0]); }, [model.provider]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,7 +128,7 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
   const runTest = async () => {
     setTesting(true); setTestResult(null);
     try {
-      const resp = await relayFetch('/api/test-model', { method: 'POST', body: { relay: modelToRelay(draft.models[0]) } });
+      const resp = await relay.fetch('/api/test-model', { method: 'POST', body: { relay: modelToRelay(draft.models[0]) } });
       setTestResult(await resp.json());
     } catch (e) {
       setTestResult({ ok: false, message: `Couldn't run the test: ${e.message}` });

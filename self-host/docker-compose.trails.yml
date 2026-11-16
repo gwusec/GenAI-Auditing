@@ -18,10 +18,7 @@ services:
       args:
         REACT_APP_SUPABASE_URL: ${REACT_APP_SUPABASE_URL}
         REACT_APP_SUPABASE_ANON_KEY: ${REACT_APP_SUPABASE_ANON_KEY}
-        REACT_APP_AUTH: supabase
-        REACT_APP_STUDIES: supabase
-        REACT_APP_SESSIONS: supabase
-        REACT_APP_PERSISTENCE: supabase
+        REACT_APP_BACKEND: supabase
         REACT_APP_COMMERCIAL_CONNECTORS: ${REACT_APP_COMMERCIAL_CONNECTORS:-true}
     ports:
       - "3000:3000"

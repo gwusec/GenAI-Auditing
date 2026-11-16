@@ -1,7 +1,7 @@
 // src/components/ChatHistory.jsx
 
 import React, { useEffect, useState } from "react";
-import conversationHandler from "../../tools/ConversationHandler";
+import { useSession } from "../../session/SessionContext";
 import ChatMessages from '../ChatMessages/ChatMessages';
 import { toRenderableHighlight } from "../../tools/audit/spanHighlights";
 import styles from "./ChatHistory.module.css";
@@ -13,6 +13,7 @@ const ChatHistory = ({
   enableHighlighting,
   highlights = []
 }) => {
+  const { handler: conversationHandler } = useSession();
   const [messages, setMessages] = useState([]);
   const [processedMessages, setProcessedMessages] = useState([]);
 
@@ -39,7 +40,7 @@ const ChatHistory = ({
         handleVisibleChatUpdated
       );
     };
-  }, [conversationId]);
+  }, [conversationHandler, conversationId]);
 
   useEffect(() => {
     // Function to process message content with highlights

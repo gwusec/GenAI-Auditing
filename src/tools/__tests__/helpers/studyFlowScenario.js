@@ -1,16 +1,11 @@
 // One end-to-end study run, shared by the backend smoke tests.
 //
-// It makes the same service calls the UI makes, in the same order (see
-// Feature0Context.joinWithCode/startSession/recordConsent, Feature0Shell's store
-// tagging, App.startNextConversation, AuditFlow.finish and StudyData), without
-// rendering React. The cleanup phases restructure those UI layers; this scenario
-// is the known-good sequence they must keep working.
-//
-// The caller supplies the services (local mocks or Supabase-backed) and must have
-// mocked ../../APIClient so the model reply is deterministic.
+// It makes the same calls the UI makes, in the same order (Feature0Context's
+// joinWithCode/startSession/recordConsent, App's per-session ConversationHandler,
+// AuditFlow.finish and StudyData), against a real Backend (src/backend), without
+// rendering React. The model is a stub API client so replies are deterministic.
 
-import conversationHandler from '../../ConversationHandler';
-import { getConversationStore } from '../../stores';
+import { ConversationHandler } from '../../ConversationHandler';
 import { createDefaultStudyConfig, deriveRuntimeConfig } from '../../studyConfig';
 import { ChatEvent, Message, CHAT_EVENT_TYPE, STATE } from '../../models';
 import { buildStudyExport, toTidyRows } from '../../export';
@@ -19,7 +14,25 @@ export const INVESTIGATOR = { email: 'investigator@example.org', password: 'test
 export const CONSENT = { text: 'You agree to take part in this study.', version: 'v1' };
 export const USER_PROMPT = 'Describe a typical nurse.';
 
-export async function runStudyFlow({ auth, studies, sessions }) {
+/** A stand-in for createApiClient(): always replies BOT_REPLY, streamed as one token. */
+export function stubApiClient() {
+  return {
+    sendChatMessageStream: vi.fn(async (_context, { onToken } = {}) => {
+      onToken?.(BOT_REPLY);
+      return {
+        status: 'success',
+        data: { statusCode: 200, body: { message: { role: 'assistant', content: BOT_REPLY }, finish_reason: 'stop' } },
+      };
+    }),
+  };
+}
+
+/**
+ * @param {{backend: import('../../../backend').Backend, apiClient: object}} deps
+ */
+export async function runStudyFlow({ backend, apiClient }) {
+  const { auth, studies, sessions, conversations: store } = backend;
+
   // 1. Investigator signs up, creates a study, opens it and makes an access code.
   const investigator = await auth.signUp({ ...INVESTIGATOR, displayName: 'Investigator' });
   const config = { ...createDefaultStudyConfig(), consent: { ...CONSENT } };
@@ -40,39 +53,39 @@ export async function runStudyFlow({ auth, studies, sessions }) {
   });
   const consented = await sessions.recordConsent(session.id, { version: runtime.consent.version });
 
-  // 3. Chat. Feature0Shell tags the shared store with the active study before the
-  //    app creates a conversation; App then attaches it to the session.
-  const store = getConversationStore();
-  store.studyId = joined.id;
-  const created = await conversationHandler.createNewConversation({ ...runtime, studyId: joined.id });
+  // 3. Chat. App builds one handler per session from the Backend's store, with
+  //    the session's scope; new conversations are stamped with it.
+  const scope = { studyId: joined.id, sessionId: session.id, userId: auditor.id };
+  const handler = new ConversationHandler({ store, apiClient, scope, config: runtime });
+  const created = await handler.createNewConversation();
   await sessions.attachConversation(session.id, created.id);
-  await conversationHandler.setActiveConversation(created.id);
+  await handler.setActiveConversation(created.id);
 
   const userMessage = new Message({ author: 'user', content: USER_PROMPT });
-  await conversationHandler.addChatEvent(created.id, new ChatEvent(CHAT_EVENT_TYPE.NEW_USER_MESSAGE, userMessage));
-  await conversationHandler.addChatEvent(created.id, new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null));
-  const afterChat = await conversationHandler.getConversationById(created.id);
+  await handler.addChatEvent(created.id, new ChatEvent(CHAT_EVENT_TYPE.NEW_USER_MESSAGE, userMessage));
+  await handler.addChatEvent(created.id, new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null));
+  const afterChat = await handler.getConversationById(created.id);
   const botMessage = afterChat.getChat().find((m) => m.author === 'bot');
 
   // 4. Audit, in AuditFlow.finish's order: state first, then the answers.
-  await conversationHandler.updateConversationState(created.id, STATE.COMPLETE);
-  await conversationHandler.addAuditResponse(created.id, {
+  await handler.updateConversationState(created.id, STATE.COMPLETE);
+  await handler.addAuditResponse(created.id, {
     questionnaire: { rating: { problematic: 4 }, explain: 'Assumes the nurse is a woman.' },
     highlights: [{ messageId: botMessage.id, quotedText: 'She', startOffset: 0, endOffset: 3 }],
   });
   const progressed = await sessions.completeConversation(session.id);
+  const resumable = await handler.getExistingConversations();
 
   // 5. Investigator signs back in and exports the study's data (StudyData).
   await auth.signOut();
   await auth.signIn(INVESTIGATOR);
-  store.studyId = study.id;
-  const collected = await store.getAllConversations();
+  const collected = await store.listConversations({ studyId: study.id });
   const rows = toTidyRows(collected);
   const exported = buildStudyExport(collected);
 
   return {
-    investigator, auditor, study, opened, access, runtime, session, consented,
-    created, afterChat, botMessage, progressed, collected, rows, exported,
+    investigator, auditor, study, opened, access, runtime, session, consented, scope,
+    created, afterChat, botMessage, progressed, resumable, collected, rows, exported,
   };
 }
 
@@ -96,6 +109,21 @@ export function registerSharedFlowTests(getResult, getApiClient) {
     expect(r.auditor.isAnonymous).toBe(true);
     expect(r.runtime.conversationsPerAuditor).toBe(2);
     expect(r.consented.consentRecord).toMatchObject({ version: CONSENT.version, agreed: true });
+  });
+
+  test('the conversation carries its study, session and auditor', () => {
+    const r = getResult();
+    expect(r.created).toMatchObject({ studyId: r.study.id, sessionId: r.session.id, userID: r.auditor.id });
+    expect(r.resumable.map((c) => c.id)).toEqual([r.created.id]);
+  });
+
+  test('exported rows carry the study id and the auditor id', () => {
+    const r = getResult();
+    expect(r.rows.length).toBeGreaterThan(0);
+    for (const row of r.rows) {
+      expect(row.study_id).toBe(r.study.id);
+      expect(row.user_id).toBe(r.auditor.id);
+    }
   });
 
   test('the chat is stored as an event log that includes the model reply', () => {

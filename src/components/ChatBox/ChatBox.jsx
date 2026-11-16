@@ -1,7 +1,7 @@
 // src/components/ChatBox.jsx
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import conversationHandler from '../../tools/ConversationHandler';
+import { useSession } from '../../session/SessionContext';
 import { Message, ChatEvent, CHAT_EVENT_TYPE } from '../../tools/models';
 import MessageForm from '../MessageForm/MessageForm';
 import ChatBoxTutorial from '../tutorials/ChatBoxTutorial';
@@ -16,6 +16,7 @@ import { Info as InfoIcon } from '../ui/icons';
 // `principles` comes from the study config (config.guidance.principles): each
 // entry is "Title: description". They are shown in a random order per session.
 const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd, principles = [] }) => {
+    const { handler: conversationHandler } = useSession();
     const principlesInRandomOrder = useMemo(
         () => [...principles].sort(() => 0.5 - Math.random()),
         [principles],
@@ -56,7 +57,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
         return () => {
             conversationHandler.unregisterOnVisibleChatUpdated(updateMessages);
         };
-    }, [conversation, onTutorialComplete, tutorialCompleted]);
+    }, [conversationHandler, conversation, onTutorialComplete, tutorialCompleted]);
 
 
     useEffect(() => {

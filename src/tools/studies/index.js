@@ -1,16 +1,19 @@
-// StudyService factory (Phase 3 seam entry point).
-// Defaults to the mock service; set REACT_APP_STUDIES=supabase to use the real one.
+// Study service implementations. The app gets its study service from the Backend
+// (src/backend); this factory builds one by kind (backend + tests).
 
 import MockStudyService from './MockStudyService';
 import SupabaseStudyService from './SupabaseStudyService';
 
-let singleton = null;
-
-export function createStudyService(kind = process.env.REACT_APP_STUDIES || 'mock', options = {}) {
+/**
+ * @param {'mock'|'local'|'supabase'} kind
+ * @param {object} [options] e.g. { client } for Supabase, { persist } for the mock
+ */
+export function createStudyService(kind = 'mock', options = {}) {
   switch ((kind || '').toLowerCase()) {
     case 'supabase':
       return new SupabaseStudyService(options);
     case 'mock':
+    case 'local':
     case '':
       return new MockStudyService({ persist: true, ...options });
     default:
@@ -18,10 +21,5 @@ export function createStudyService(kind = process.env.REACT_APP_STUDIES || 'mock
   }
 }
 
-export function getStudyService() {
-  if (!singleton) singleton = createStudyService();
-  return singleton;
-}
-
 export { MockStudyService, SupabaseStudyService };
-export default getStudyService;
+export default createStudyService;

@@ -8,7 +8,6 @@ export {
   PROVIDER_META,
   PUBLIC_PROVIDERS,
   availableProviders,
-  commercialConnectorsEnabled,
   REACTION_TYPES,
   LIFECYCLE_STATES,
   createDefaultStudyConfig,

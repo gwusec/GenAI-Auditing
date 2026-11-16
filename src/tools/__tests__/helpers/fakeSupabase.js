@@ -112,6 +112,7 @@ export function createFakeSupabase() {
       update(patch) { q.op = 'update'; q.payload = patch; return builder; },
       delete() { q.op = 'delete'; return builder; },
       eq(col, val) { q.filters.push((r) => r[col] === val); return builder; },
+      is(col, val) { q.filters.push((r) => (val === null ? r[col] == null : r[col] === val)); return builder; },
       not(col, operator, val) {
         if (operator !== 'is') throw new Error('fakeSupabase: only not(col, "is", value) is supported');
         q.filters.push((r) => (val === null ? r[col] !== null && r[col] !== undefined : r[col] !== val));
@@ -255,6 +256,9 @@ export function createFakeSupabase() {
   }
 
   const auth = {
+    async getSession() {
+      return { data: { session: session() }, error: null };
+    },
     async signUp({ email, password, options = {} }) {
       if ([...users.values()].some((u) => u.email === email)) {
         return { data: { user: null, session: null }, error: { message: 'User already registered' } };

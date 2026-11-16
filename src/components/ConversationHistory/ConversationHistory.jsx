@@ -8,7 +8,7 @@ import { Textarea } from '../ui/textarea';
 import { Label } from '../ui/label';
 import { Badge } from '../ui/badge';
 import ChatHistory from '../ChatHistory/ChatHistory';
-import AppConfig from '../../tools/AppConfig';
+import { useSession } from '../../session/SessionContext';
 import styles from './ConversationHistory.module.css';
 
 // Question name -> title, from the study's SurveyJS schema (any depth).
@@ -32,6 +32,7 @@ const formatAnswer = (value) => (
 );
 
 const ConversationHistory = ({ conversation }) => {
+    const { config } = useSession();
     if (!conversation) {
         return null;
     }
@@ -43,7 +44,7 @@ const ConversationHistory = ({ conversation }) => {
     const legacyLikert = audit.likertResponses || {};
     const legacyText = audit.textResponses || {};
 
-    const schema = AppConfig.getAll()?.config?.evaluation?.questionnaire?.schema;
+    const schema = config?.evaluation?.questionnaire?.schema;
     const titles = questionTitles(schema);
 
     const nothingReported = highlights.length === 0

@@ -1,5 +1,5 @@
 import AuditLayout from "../layouts/AuditLayout";
-import conversationHandler from "../tools/ConversationHandler";
+import { useSession } from "../session/SessionContext";
 import React from "react";
 
 function AuditPage(
@@ -14,6 +14,7 @@ function AuditPage(
         setError
     }
 ) {
+    const { handler: conversationHandler } = useSession();
     const handleAuditComplete = async () => {
         try {
             const exportData = await conversationHandler.exportConversations(conversations);

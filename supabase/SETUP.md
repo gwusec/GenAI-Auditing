@@ -33,7 +33,9 @@ In the project: **Project Settings → API**. Copy:
 Easiest path — the SQL editor:
 1. Dashboard → **SQL Editor → New query**.
 2. Paste the contents of `supabase/migrations/0001_init.sql`, run it.
-3. New query, paste `supabase/migrations/0002_auth_glue.sql`, run it.
+3. Repeat with a new query for each later file, in numeric order: `0002_auth_glue.sql`,
+   `0003_lifecycle_sessions_provenance.sql`, `0004_append_chat_event.sql`,
+   `0005_idempotent_session_progress.sql` (and any newer ones).
 
 Or with the Supabase CLI (`npm i -g supabase`):
 ```bash
@@ -53,44 +55,24 @@ self-host you must configure SMTP for account emails to work.
 ---
 
 ## 6. Point the frontend at Supabase
+Add to `.env` (and to your host's build settings in production), then rebuild:
 ```bash
-npm i @supabase/supabase-js
-```
-Add to `.env` (and to Render/host env in production):
-```bash
+REACT_APP_BACKEND=supabase
 REACT_APP_SUPABASE_URL=https://<ref>.supabase.co
 REACT_APP_SUPABASE_ANON_KEY=<anon-key>
-
-# flip the three seams from mock -> supabase
-REACT_APP_AUTH=supabase
-REACT_APP_STUDIES=supabase
-REACT_APP_PERSISTENCE=supabase
-
-# turn on Feature 0
 ```
+That one switch moves accounts, studies, auditor sessions and conversations to
+Supabase together (`src/backend`). The relay picks up the URL and anon key from the
+build and starts checking every caller's sign-in.
 
-Create one shared client (`src/tools/supabaseClient.js`):
-```js
-import { createClient } from '@supabase/supabase-js';
-export const supabase = createClient(
-  process.env.REACT_APP_SUPABASE_URL,
-  process.env.REACT_APP_SUPABASE_ANON_KEY
-);
-```
-
-## 7. Finish the adapter method bodies
-The skeletons already have the intended queries in comments. Wire the shared
-`supabase` client into and implement:
-- `src/tools/auth/SupabaseAuthProvider.js` → `supabase.auth.*`
-- `src/tools/studies/SupabaseStudyService.js` → `from('studies' | 'study_members' | 'access_codes')`, and `redeemAccessCode` → `supabase.rpc('redeem_access_code', { p_code })`
-- `src/tools/stores/SupabaseStore.js` → `from('conversations')`
-
-(When you're ready, I can fill these in — they're small and mechanical once a
-project exists to test against.)
+## 7. Apply every migration
+Run each file in `supabase/migrations/` in numeric order, `0001` through the latest
+(see step 3). The app needs all of them: without `0003` a study can't be opened, and
+without `0004` chat messages can't be saved.
 
 ## 8. Run and verify
 ```bash
-npm start
+npm run dev
 ```
 - Investigator: create account → create study → **Generate code**.
 - Auditor (incognito): **I have a code** → paste → audit runs.

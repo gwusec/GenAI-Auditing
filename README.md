@@ -89,15 +89,20 @@ sequenceDiagram
 
 ## Persistence
 
-Two backends, selected at runtime:
+One build setting, `REACT_APP_BACKEND`, chooses where accounts, studies, auditor
+sessions and conversations live (`src/backend`):
 
-- **Local (default):** conversations and audit data are stored in the browser via
-  IndexedDB ([Dexie](https://dexie.org/), `src/tools/db.js`). Data stays on the
-  participant's device until exported.
-- **Supabase/Postgres (optional):** for multi-participant collection with per-study data
-  isolation (RLS) and an investigator dashboard. Apply the migrations in
-  [`supabase/migrations/`](supabase/migrations/) (`0001` → `0002` → `0003`) in order and
-  configure the Supabase client (`src/tools/supabaseClient.js`).
+- **`local` (default):** everything stays in this browser (IndexedDB via
+  [Dexie](https://dexie.org/)) until exported. Suits a single machine, e.g. a lab
+  kiosk where investigator and auditors share one browser.
+- **`supabase`:** shared Postgres for multi-participant studies, with per-study data
+  isolation (RLS) and the investigator dashboard. Set `REACT_APP_SUPABASE_URL` and
+  `REACT_APP_SUPABASE_ANON_KEY`, and apply every migration in
+  [`supabase/migrations/`](supabase/migrations/) in numeric order (`0001` through the
+  latest). See [`supabase/SETUP.md`](supabase/SETUP.md).
+
+Every conversation records its study, auditor session and user, so one browser can
+hold the demo, previews and several studies without their data mixing.
 
 ## Security notes
 

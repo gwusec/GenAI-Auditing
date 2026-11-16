@@ -28,7 +28,7 @@ describe('SupabaseStore — unconfigured guardrails', () => {
 
   test('every operation throws a clear setup error until configured', async () => {
     const store = new DirectSupabaseStore({});
-    await expect(store.createConversation('u')).rejects.toThrow(/not configured/i);
-    await expect(store.getAllConversations()).rejects.toThrow(/not configured/i);
+    await expect(store.createConversation({ studyId: "s" })).rejects.toThrow(/no Supabase client/i);
+    await expect(store.listConversations({ studyId: "s" })).rejects.toThrow(/no Supabase client/i);
   });
 });

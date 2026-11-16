@@ -1,10 +1,11 @@
-// TRAILS-Chatbot/src/components/ExportManager.jsx
+// ExportManager — the end-of-session button (its completion hand-off is reworked in C4).
 
 import React from 'react';
 import { Button } from './ui/button';
-import conversationHandler from '../tools/ConversationHandler';
+import { useSession } from '../session/SessionContext';
 
-const ExportManager = ({ conversations }) => {
+const ExportManager = () => {
+  const { handler: conversationHandler } = useSession();
   const handleExport = async () => {
     try {
       const exportData = await conversationHandler.getExistingConversations();
@@ -17,7 +18,6 @@ const ExportManager = ({ conversations }) => {
       });
       document.dispatchEvent(event);
 
-      console.log('Exported Data:', JSON.stringify(exportData, null, 2));
     } catch (error) {
       console.error('Error exporting data:', error);
     }

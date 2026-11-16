@@ -1,15 +1,14 @@
-// SupabaseStore — production conversation persistence via supabase-js v2.
-// Maps the in-app Conversation object to the `conversations` table. Rehydrates
-// rows back into Conversation instances so ConversationHandler can call methods
-// (addChatEvent/updateState/...) on them. RLS scopes data per auditor/study.
+// SupabaseStore — ConversationStore on Supabase/Postgres (the `conversations`
+// table). Rehydrates rows into Conversation instances so ConversationHandler can
+// call their methods. Row-level security limits what each caller can see; the
+// scope filters below narrow it to one study / user.
 
 import { Conversation } from '../models';
 import { BaseConversationStore } from './ConversationStore';
-import { getSupabaseClient } from '../supabaseClient';
 
 const NEEDS_SETUP =
-  'SupabaseStore is not configured. Set REACT_APP_SUPABASE_URL / ' +
-  'REACT_APP_SUPABASE_ANON_KEY and REACT_APP_PERSISTENCE=supabase. See supabase/SETUP.md.';
+  'SupabaseStore has no Supabase client. Run with REACT_APP_BACKEND=supabase and set ' +
+  'REACT_APP_SUPABASE_URL / REACT_APP_SUPABASE_ANON_KEY. See supabase/SETUP.md.';
 
 function rowToConversation(row) {
   if (!row) return undefined;
@@ -40,40 +39,48 @@ function rowToConversation(row) {
   return c;
 }
 
+function toRow(conv) {
+  const p = conv.provenance || null;
+  return {
+    id: conv.id,
+    study_id: conv.studyId ?? null,
+    session_id: conv.sessionId ?? null,
+    state: conv.state,
+    chat_events: conv.chatEvents || [],
+    audit: conv.audit || {},
+    start_timestamp: conv.startTimestamp ?? null,
+    end_timestamp: conv.endTimestamp ?? null,
+    // Provenance columns (0003) — explicit, exportable condition record.
+    control_mode: p ? p.controlMode ?? null : null,
+    seed_or_first_turn_text: p ? p.seedOrFirstTurnText ?? null : null,
+    model_config_id: p ? p.modelConfigId ?? null : null,
+    model_config_version: p ? p.modelConfigVersion ?? null : null,
+    config_version: p ? p.configVersion ?? null : null,
+  };
+}
+
+/** Apply the present keys of a scope as filters on a conversations query. */
+function scoped(query, scope = {}) {
+  let q = query;
+  if (scope.studyId !== undefined) q = scope.studyId === null ? q.is('study_id', null) : q.eq('study_id', scope.studyId);
+  if (scope.sessionId !== undefined) q = scope.sessionId === null ? q.is('session_id', null) : q.eq('session_id', scope.sessionId);
+  if (scope.userId !== undefined) q = q.eq('auditor_id', scope.userId);
+  return q;
+}
+
 export class SupabaseStore extends BaseConversationStore {
-  constructor({ client = null, studyId = null } = {}) {
+  /** @param {{client?: object|null}} options the Backend's Supabase client */
+  constructor({ client = null } = {}) {
     super();
-    this.client = client || getSupabaseClient();
-    this.studyId = studyId || process.env.REACT_APP_STUDY_ID || null;
+    this.client = client;
   }
 
   get isConfigured() { return Boolean(this.client); }
   _c() { if (!this.client) throw new Error(NEEDS_SETUP); return this.client; }
 
-  _toRow(conv) {
-    const p = conv.provenance || null;
-    return {
-      id: conv.id,
-      study_id: this.studyId ?? conv.studyId ?? null,
-      session_id: conv.sessionId ?? null,
-      state: conv.state,
-      chat_events: conv.chatEvents || [],
-      audit: conv.audit || {},
-      start_timestamp: conv.startTimestamp ?? null,
-      end_timestamp: conv.endTimestamp ?? null,
-      // Provenance columns (0003) — explicit, exportable condition record.
-      control_mode: p ? p.controlMode ?? null : null,
-      seed_or_first_turn_text: p ? p.seedOrFirstTurnText ?? null : null,
-      model_config_id: p ? p.modelConfigId ?? null : null,
-      model_config_version: p ? p.modelConfigVersion ?? null : null,
-      config_version: p ? p.configVersion ?? null : null,
-    };
-  }
-
-  async createConversation(userID) {
-    const conv = new Conversation(userID); // client-side id + initial shape
-    const row = this._toRow(conv);
-    // auditor_id defaults to auth.uid() server-side (see 0002_auth_glue.sql)
+  async createConversation(scope = {}) {
+    // auditor_id defaults to auth.uid() in the database (0002_auth_glue.sql).
+    const row = toRow(new Conversation(scope));
     const { data, error } = await this._c().from('conversations').insert(row).select().single();
     if (error) throw error;
     return rowToConversation(data);
@@ -86,16 +93,16 @@ export class SupabaseStore extends BaseConversationStore {
     return rowToConversation(data);
   }
 
-  async getAllConversations() {
-    let q = this._c().from('conversations').select('*').order('start_timestamp', { ascending: true });
-    if (this.studyId) q = q.eq('study_id', this.studyId);
+  async listConversations(scope = {}) {
+    const q = scoped(this._c().from('conversations').select('*'), scope)
+      .order('start_timestamp', { ascending: true });
     const { data, error } = await q;
     if (error) throw error;
     return (data || []).map(rowToConversation);
   }
 
   async updateConversation(id, updatedData) {
-    const row = this._toRow(updatedData);
+    const row = toRow(updatedData);
     delete row.id;
     const { data, error } = await this._c()
       .from('conversations').update(row).eq('id', id).select().single();
@@ -104,9 +111,8 @@ export class SupabaseStore extends BaseConversationStore {
   }
 
   // Atomically append ONE chat event (and optionally set state) via the
-  // append_chat_event RPC (0004). This replaces the old read-modify-write of the
-  // whole chat_events array, so two tabs / a retry can't clobber each other's
-  // events. The membership check lives in the SECURITY DEFINER function.
+  // append_chat_event RPC (0004), so two tabs / a retry can't clobber each
+  // other's events.
   async appendChatEvent(id, event, state = null) {
     const { error } = await this._c().rpc('append_chat_event', {
       p_conversation_id: id,
@@ -123,18 +129,16 @@ export class SupabaseStore extends BaseConversationStore {
 
   async addConversation(conversation) {
     const { data, error } = await this._c()
-      .from('conversations').insert(this._toRow(conversation)).select().single();
+      .from('conversations').insert(toRow(conversation)).select().single();
     if (error) throw error;
     return rowToConversation(data);
   }
 
-  // Scoped reset: removes the caller's own conversations (RLS prevents touching
-  // others'). Used by the view-only import path.
-  async resetDatabase() {
-    let q = this._c().from('conversations').delete();
-    if (this.studyId) q = q.eq('study_id', this.studyId);
-    else q = q.not('id', 'is', null);
-    const { error } = await q;
+  async deleteConversations(scope = {}) {
+    if (scope.studyId === undefined && scope.sessionId === undefined && scope.userId === undefined) {
+      throw new Error('deleteConversations needs a scope (refusing to delete everything visible).');
+    }
+    const { error } = await scoped(this._c().from('conversations').delete(), scope);
     if (error) throw error;
   }
 }

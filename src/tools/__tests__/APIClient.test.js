@@ -1,68 +1,79 @@
-// Tests for the canonical backend contract (Phase 1): APIClient must send the
-// `relay` object (sourced from config.llmRelay) to /chat, matching server.js.
+// Tests for the relay contract: the API client sends the study's `relay` object
+// (config.llmRelay) to /chat through the session's relay client, matching
+// server/app.js, and carries the sign-in header the relay client provides.
 
-// Mock axios so no real network call happens. The created instance is a vi.fn
-// we can inspect for the posted payload. `vi.mock` is hoisted above this file's
-// imports, so the mock fn must be created via `vi.hoisted` to be in scope inside
-// the factory (the Vitest equivalent of Jest's `mock*`-prefix hoisting rule).
-const { mockPost } = vi.hoisted(() => ({ mockPost: vi.fn() }));
-vi.mock('axios', () => ({
-  __esModule: true,
-  default: {
-    create: () => ({ post: mockPost }),
-  },
-}));
-
-import apiClient, { parseSSEEvents } from '../APIClient';
-import AppConfig from '../AppConfig';
+import { createApiClient, parseSSEEvents } from '../APIClient';
+import { createRelayClient } from '../relayClient';
 
 const RELAY = { backend: 'ollama', ollamaUrl: 'http://localhost:11434', ollamaModel: 'llama3.1' };
 
+const jsonResponse = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  headers: { get: () => 'application/json' },
+  body: null,
+  json: async () => body,
+});
+
+let fetchMock;
 beforeEach(() => {
-  mockPost.mockReset();
-  AppConfig.initialize({
-    llmProxyServerUrl: 'http://localhost:3001',
-    userId: 'pid-123',
-    config: { llmRelay: RELAY },
-  });
-  apiClient.getInstance('http://localhost:3001'); // singleton; first call wins
+  fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const client = (getAccessToken) => createApiClient({
+  relayClient: createRelayClient({ baseUrl: 'http://relay.test', getAccessToken }),
 });
 
 describe('APIClient — relay contract', () => {
-  test('posts { messages, pid, relay } to /chat', async () => {
-    mockPost.mockResolvedValueOnce({
-      data: { statusCode: 200, body: { message: { role: 'assistant', content: 'hi' } } },
-    });
+  test('posts { messages, pid, relay } to the relay /chat', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { statusCode: 200, body: { message: { role: 'assistant', content: 'hi' } } }));
 
-    const res = await apiClient.sendChatMessage([
-      { author: 'user', content: 'hello' },
-    ]);
+    const res = await client().sendChatMessage([{ author: 'user', content: 'hello' }], { llmRelay: RELAY, pid: 'pid-123' });
 
-    expect(mockPost).toHaveBeenCalledWith('/chat', {
-      messages: [{ role: 'user', content: 'hello' }],
-      pid: 'pid-123',
-      relay: RELAY,
-    }, { headers: {} }); // local mode: no Supabase session, so no sign-in header
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://relay.test/chat');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ messages: [{ role: 'user', content: 'hello' }], pid: 'pid-123', relay: RELAY });
+    expect(init.headers.Authorization).toBeUndefined(); // local mode: no sign-in header
     expect(res.status).toBe('success');
   });
 
+  test('adds the sign-in header when the backend has a session token', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { body: { message: { content: 'ok' } } }));
+    await client(async () => 'tok-123').sendChatMessage([{ author: 'user', content: 'q' }], { llmRelay: RELAY });
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer tok-123');
+  });
+
   test('maps bot author to the assistant role', async () => {
-    mockPost.mockResolvedValueOnce({ data: { body: { message: { content: 'ok' } } } });
-    await apiClient.sendChatMessage([
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { body: { message: { content: 'ok' } } }));
+    await client().sendChatMessage([
       { author: 'user', content: 'q' },
       { author: 'bot', content: 'a' },
-    ]);
-    const [, payload] = mockPost.mock.calls[0];
-    expect(payload.messages).toEqual([
+    ], { llmRelay: RELAY });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages).toEqual([
       { role: 'user', content: 'q' },
       { role: 'assistant', content: 'a' },
     ]);
   });
 
-  test('a 400 response is surfaced as status "error400"', async () => {
-    mockPost.mockRejectedValueOnce({ response: { status: 400 } });
-    const res = await apiClient.sendChatMessage([{ author: 'user', content: 'x' }]);
-    expect(res).toEqual({ status: 'error400', data: null });
+  test("a 400 response is surfaced as status \"error400\" with the relay's reason", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(400, { error: 'Not on the allowed list.' }));
+    const res = await client().sendChatMessage([{ author: 'user', content: 'x' }], { llmRelay: RELAY });
+    expect(res).toEqual({ status: 'error400', data: null, error: 'Not on the allowed list.' });
+  });
+
+  test('the streaming call falls back to a JSON reply and requests stream:true', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { body: { message: { content: 'whole' } } }));
+    const res = await client().sendChatMessageStream([{ author: 'user', content: 'q' }], { llmRelay: RELAY });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).stream).toBe(true);
+    expect(res).toEqual({ status: 'success', data: { body: { message: { content: 'whole' } } } });
+  });
+
+  test('refuses to call without a model configuration', async () => {
+    await expect(client().sendChatMessage([{ author: 'user', content: 'x' }], {})).rejects.toThrow(/llmRelay/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

@@ -38,14 +38,12 @@ export const PROVIDERS = Object.keys(PROVIDER_META);
 // Which providers the config UI offers. The public/hosted build exposes only the
 // local / in-browser providers (Ollama + WebLLM) — no API keys, no auditor data
 // routed to arbitrary commercial orgs. A self-hosted deployment unlocks the
-// commercial cloud providers by setting REACT_APP_COMMERCIAL_CONNECTORS.
+// commercial cloud providers (TrailsConfig.commercialConnectors, from
+// REACT_APP_COMMERCIAL_CONNECTORS).
 export const PUBLIC_PROVIDERS = ['ollama', 'webllm'];
-export function commercialConnectorsEnabled() {
-  const v = String(process.env.REACT_APP_COMMERCIAL_CONNECTORS || '').toLowerCase();
-  return v === 'true' || v === 'on' || v === '1';
-}
-export function availableProviders() {
-  return commercialConnectorsEnabled() ? PROVIDERS : PUBLIC_PROVIDERS;
+/** @param {boolean} commercialConnectors from TrailsConfig */
+export function availableProviders(commercialConnectors = false) {
+  return commercialConnectors ? PROVIDERS : PUBLIC_PROVIDERS;
 }
 
 /** Turn-level reaction types (PRD §6.1 / AUD-5). */

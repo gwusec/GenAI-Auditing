@@ -43,10 +43,19 @@ class User {
     }
 }
 
-class Conversation { 
-    constructor(userID) { 
+class Conversation {
+    /**
+     * @param {string|{userId?:string|null, studyId?:string|null, sessionId?:string|null}} [owner]
+     *   who the conversation belongs to: a user id, or the full scope. Every
+     *   conversation carries its study, auditor session and user, so stores can
+     *   scope lookups and exports without any global state.
+     */
+    constructor(owner = {}) {
+        const scope = typeof owner === 'string' || owner == null ? { userId: owner ?? null } : owner;
         this.id = uuid.v4();
-        this.userID = userID;
+        this.userID = scope.userId ?? null;
+        this.studyId = scope.studyId ?? null;
+        this.sessionId = scope.sessionId ?? null;
         this.startTimestamp = Date.now();
         this.endTimestamp = null;
         this.chatEvents = [];

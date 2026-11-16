@@ -24,7 +24,7 @@ import {
   Close as CloseIcon,
 } from '../components/ui/icons';
 import { streamPost } from '../tools/streamSSE';
-import { relayFetch, useRelayConfig } from '../tools/relayClient';
+import { useBackend, useRelayConfig } from '../backend/TrailsContext';
 import ServerPicker from './ServerPicker';
 
 function fmtBytes(n) {
@@ -46,6 +46,7 @@ const SUGGESTED_PULLS = ['llama3.1', 'llama3.2', 'qwen2.5', 'gemma2', 'phi3.5', 
 export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
   const setBaseUrl = (v) => onChange({ baseUrl: v });
   const setModelId = (v) => onChange({ modelId: v });
+  const { relay } = useBackend();
   const { relayConfig, error: relayError, loading: relayLoading } = useRelayConfig();
   const pullAllowed = !relayConfig || relayConfig.allowOllamaPull !== false;
 
@@ -64,7 +65,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
     }
     setStatus('checking'); setStatusMsg('');
     try {
-      const resp = await relayFetch('/api/ollama/models', { method: 'POST', body: { baseUrl: target } });
+      const resp = await relay.fetch('/api/ollama/models', { method: 'POST', body: { baseUrl: target } });
       const data = await resp.json();
       if (data.ok) {
         setModels(Array.isArray(data.models) ? data.models : []);
@@ -76,7 +77,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
     } catch (e) {
       setModels([]); setStatus('error'); setStatusMsg(e.message || 'Could not reach Ollama.');
     }
-  }, [baseUrl, relayConfig]);
+  }, [baseUrl, relayConfig, relay]);
 
   // Auto-check when the panel mounts / the server address settles (debounced).
   const debounceRef = useRef(null);
@@ -102,7 +103,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      await streamPost('/api/ollama/pull', { baseUrl: (baseUrl || '').trim(), model }, {
+      await streamPost(relay, '/api/ollama/pull', { baseUrl: (baseUrl || '').trim(), model }, {
         signal: controller.signal,
         onEvent: (ev) => {
           if (ev.error) { setPullError(ev.error); return; }

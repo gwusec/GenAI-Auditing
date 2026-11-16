@@ -4,7 +4,6 @@
 // RPC from 0002_auth_glue.sql so anonymous auditors can join.
 
 import { BaseStudyService } from './StudyService';
-import { getSupabaseClient } from '../supabaseClient';
 
 const NEEDS_SETUP =
   'SupabaseStudyService is not configured. Set Supabase env vars and apply the ' +
@@ -30,7 +29,7 @@ function mapStudy(r) {
 export class SupabaseStudyService extends BaseStudyService {
   constructor({ client = null } = {}) {
     super();
-    this.client = client || getSupabaseClient();
+    this.client = client; // the Backend's Supabase client
   }
   get isConfigured() { return Boolean(this.client); }
   _c() { if (!this.client) throw new Error(NEEDS_SETUP); return this.client; }

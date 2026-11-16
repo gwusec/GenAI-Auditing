@@ -13,8 +13,8 @@ export default defineConfig(({ mode }) => {
   const isTest = mode === 'test' || !!process.env.VITEST;
 
   // Collect REACT_APP_* from .env files AND the shell environment, so that both
-  //   REACT_APP_PERSISTENCE=supabase npm run dev        (shell var)
-  //   REACT_APP_PERSISTENCE=supabase   in a .env file   (dotenv file)
+  //   REACT_APP_BACKEND=supabase npm run dev        (shell var)
+  //   REACT_APP_BACKEND=supabase   in a .env file   (dotenv file)
   // behave exactly as they did under CRA.
   const fileEnv = loadEnv(mode, process.cwd(), '');
   const reactAppEnv = {};
@@ -83,6 +83,7 @@ export default defineConfig(({ mode }) => {
       env: {
         REACT_APP_SUPABASE_URL: '',
         REACT_APP_SUPABASE_ANON_KEY: '',
+        REACT_APP_BACKEND: '',
         REACT_APP_PERSISTENCE: '',
         REACT_APP_AUTH: '',
         REACT_APP_STUDIES: '',

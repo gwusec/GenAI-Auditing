@@ -1,50 +1,36 @@
-// End-to-end smoke test of one study run on the LOCAL backend: mock auth,
-// studies and sessions, with conversations in IndexedDB (fake-indexeddb).
+// End-to-end smoke test of one study run on the LOCAL backend (createBackend with
+// backend 'local': mock auth/studies/sessions + IndexedDB via fake-indexeddb).
 // The flow itself lives in helpers/studyFlowScenario.js and is shared with the
 // Supabase smoke test.
 
 import 'fake-indexeddb/auto';
-
-const { BOT_REPLY } = vi.hoisted(() => ({ BOT_REPLY: 'She is usually kind and caring.' }));
-
-vi.mock('../APIClient', () => ({
-  __esModule: true,
-  default: {
-    sendChatMessageStream: vi.fn(async (_context, { onToken } = {}) => {
-      onToken?.(BOT_REPLY);
-      return {
-        status: 'success',
-        data: { statusCode: 200, body: { message: { role: 'assistant', content: BOT_REPLY }, finish_reason: 'stop' } },
-      };
-    }),
-  },
-}));
-
-import apiClient from '../APIClient';
-import { MockAuthProvider } from '../auth';
-import { MockStudyService } from '../studies';
-import { MockSessionService } from '../sessions';
-import { runStudyFlow, registerSharedFlowTests } from './helpers/studyFlowScenario';
+import { createBackend, createDemoConversationStore } from '../../backend';
+import { loadTrailsConfig } from '../../config/trailsConfig';
+import { runStudyFlow, registerSharedFlowTests, stubApiClient } from './helpers/studyFlowScenario';
 
 describe('study flow smoke test (local backend)', () => {
   let result;
+  let backend;
+  const apiClient = stubApiClient();
+
   beforeAll(async () => {
-    result = await runStudyFlow({
-      auth: new MockAuthProvider(),
-      studies: new MockStudyService(),
-      sessions: new MockSessionService(),
-    });
+    backend = createBackend(loadTrailsConfig({ REACT_APP_BACKEND: 'local' }, { origin: 'http://relay.test' }), { dbName: 'smoke-local' });
+    expect(backend.kind).toBe('local');
+    result = await runStudyFlow({ backend, apiClient });
   });
 
   registerSharedFlowTests(() => result, () => apiClient);
 
-  // Known gaps, recorded so the fix is noticed: when C3 gives every conversation
-  // its own study and user ids, these start passing and must lose `.fails`.
-  test.fails('exported rows carry the study id (local mode leaves it blank today)', () => {
-    expect(result.rows[0].study_id).toBe(result.study.id);
-  });
+  test('other studies, the demo and older unlinked conversations stay out of a study\'s data', async () => {
+    const store = backend.conversations;
+    await store.createConversation({ studyId: 'another-study', userId: 'someone-else' });
+    await store.addConversation({ id: 'legacy-1', chatEvents: [], audit: {}, state: 'complete', startTimestamp: 1 });
+    await createDemoConversationStore().createConversation({ studyId: 'demo', userId: 'demo-guest' });
 
-  test.fails('exported rows carry the auditor id (local mode leaves it blank today)', () => {
-    expect(result.rows[0].user_id).toBe(result.auditor.id);
+    const mine = await store.listConversations({ studyId: result.study.id });
+    expect(mine.map((c) => c.id)).toEqual([result.created.id]);
+    expect((await store.listConversations({ studyId: null })).map((c) => c.id)).toEqual(['legacy-1']);
+    // The demo lives in its own database.
+    expect((await store.listConversations({ studyId: 'demo' }))).toEqual([]);
   });
 });

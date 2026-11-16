@@ -1,17 +1,19 @@
-// Auth factory (Phase 3 seam entry point).
-// Defaults to the mock provider so dev/tests work with no backend; set
-// REACT_APP_AUTH=supabase to use the real provider once configured.
+// Auth provider implementations. The app gets its auth provider from the Backend
+// (src/backend); this factory builds one by kind (backend + tests).
 
 import MockAuthProvider from './MockAuthProvider';
 import SupabaseAuthProvider from './SupabaseAuthProvider';
 
-let singleton = null;
-
-export function createAuthProvider(kind = process.env.REACT_APP_AUTH || 'mock', options = {}) {
+/**
+ * @param {'mock'|'local'|'supabase'} kind
+ * @param {object} [options] e.g. { client } for Supabase, { persist } for the mock
+ */
+export function createAuthProvider(kind = 'mock', options = {}) {
   switch ((kind || '').toLowerCase()) {
     case 'supabase':
       return new SupabaseAuthProvider(options);
     case 'mock':
+    case 'local':
     case '':
       return new MockAuthProvider({ persist: true, ...options });
     default:
@@ -19,10 +21,5 @@ export function createAuthProvider(kind = process.env.REACT_APP_AUTH || 'mock', 
   }
 }
 
-export function getAuthProvider() {
-  if (!singleton) singleton = createAuthProvider();
-  return singleton;
-}
-
 export { MockAuthProvider, SupabaseAuthProvider };
-export default getAuthProvider;
+export default createAuthProvider;

@@ -1,15 +1,30 @@
-// conversationhandler.js
+// ConversationHandler — drives one audit session's conversations: appends chat
+// events to the store, asks the model for replies, and derives the visible chat
+// and the model context from the event log. One instance per session (App
+// creates it); it holds its store, API client, scope and runtime config, so no
+// global state is involved.
 
-import apiClient from './APIClient';
 import { CHAT_EVENT_TYPE, STATE, ChatEvent, Message } from './models';
 import { EventEmitter } from 'events';
-import db from './db';
 import { applyConversationControl } from './studyConfig/conversationControl';
 import { makeReactionData } from './audit/reactions';
 
-class ConversationHandler extends EventEmitter {
-    constructor() {
+export class ConversationHandler extends EventEmitter {
+    /**
+     * @param {object} options
+     * @param {import('./stores/ConversationStore').ConversationStore} options.store
+     * @param {object} [options.apiClient] from createApiClient()
+     * @param {import('./stores/ConversationStore').ConversationScope} [options.scope]
+     *   stamped on new conversations and used to find this session's existing ones
+     * @param {object} [options.config] runtime config (deriveRuntimeConfig); `llmRelay`
+     *   says which model to call
+     */
+    constructor({ store = null, apiClient = null, scope = {}, config = {} } = {}) {
         super();
+        this.store = store;
+        this.apiClient = apiClient;
+        this.scope = scope;
+        this.config = config || {};
         this.currentConversation = null;
         this.visibleMessages = [];
         this.contextMessages = [];
@@ -38,7 +53,9 @@ class ConversationHandler extends EventEmitter {
     async _streamReply() {
         this._beginStreaming();
         try {
-            return await apiClient.sendChatMessageStream(this.contextMessages, {
+            return await this.apiClient.sendChatMessageStream(this.contextMessages, {
+                llmRelay: this.config.llmRelay,
+                pid: this.scope.userId ?? null,
                 onToken: (delta) => this._appendStreaming(delta),
                 // WebLLM surfaces in-browser model-load progress here (a status string
                 // to show in the transient bubble, or null to reset before tokens).
@@ -52,13 +69,8 @@ class ConversationHandler extends EventEmitter {
         }
     }
 
-    initialize(apiClient, db) {
-        this.apiClient = apiClient;
-        this.db = db;
-    }
-
     async setActiveConversation(conversationId) {
-        this.currentConversation = await db.getConversationById(conversationId);
+        this.currentConversation = await this.store.getConversationById(conversationId);
         this.buildVisibleMessages(this.currentConversation);
         // this.buildContext(this.currentConversation);
         await this.updateConversationState(conversationId, this.currentConversation.state);
@@ -70,16 +82,15 @@ class ConversationHandler extends EventEmitter {
         return this.currentConversation;
     }
 
-    // Optionally apply the study's conversation-control mode (Phase B): seed the
-    // fixed first bot turn / record seed framing + stamp provenance. `runtimeConfig`
-    // is the output of deriveRuntimeConfig(); when absent (plain app / no study), a
-    // conversation is created exactly as before. Seeding failures never block creation.
-    async createNewConversation(runtimeConfig = null) {
-        const conversation = await db.createConversation();
-        if (runtimeConfig && runtimeConfig.conversationControl) {
+    // Create a conversation in this session's scope and apply the study's
+    // conversation-control mode: seed the fixed first bot turn / record seed
+    // framing + stamp provenance. Seeding failures never block creation.
+    async createNewConversation() {
+        const conversation = await this.store.createConversation(this.scope);
+        if (this.config.conversationControl) {
             try {
-                applyConversationControl(conversation, runtimeConfig);
-                await db.updateConversation(conversation.id, conversation);
+                applyConversationControl(conversation, this.config);
+                await this.store.updateConversation(conversation.id, conversation);
             } catch (err) {
                 console.warn('Conversation-control seeding skipped:', err.message);
             }
@@ -88,19 +99,19 @@ class ConversationHandler extends EventEmitter {
     }
 
     async getConversationById(conversationId) {
-        return db.getConversationById(conversationId);
+        return this.store.getConversationById(conversationId);
     }
 
     // Phase C: append a turn-level reaction to a chatbot message (AUD-5 / EVAL-1).
     // Stored as a NEW_REACTION event so it shares the immutable event log and
     // survives resume. Returns the conversation's projected reactions.
     async addReaction(conversationId, reactionInput) {
-        const conversation = await db.getConversationById(conversationId);
+        const conversation = await this.store.getConversationById(conversationId);
         if (!conversation) throw new Error(`Conversation with ID ${conversationId} not found`);
         const event = new ChatEvent(CHAT_EVENT_TYPE.NEW_REACTION, makeReactionData(reactionInput));
         conversation.addChatEvent(event);
         // Append-only (§4.6): a reaction never changes state, so pass no state.
-        await db.appendChatEvent(conversationId, event, null);
+        await this.store.appendChatEvent(conversationId, event, null);
         // Keep the active conversation in sync so getReactions() stays fresh.
         if (this.currentConversation && this.currentConversation.id === conversationId) {
             this.currentConversation = conversation;
@@ -109,8 +120,9 @@ class ConversationHandler extends EventEmitter {
         return conversation.getReactions();
     }
 
+    /** This session's conversations (same study + user), oldest first. */
     async getExistingConversations() {
-        return db.getAllConversations();
+        return this.store.listConversations(this.scope);
     }
 
     registerOnStateUpdated(callback) {
@@ -142,7 +154,7 @@ class ConversationHandler extends EventEmitter {
         if (!event) throw new Error('Event is undefined');
 
         try {
-            const conversation = await db.getConversationById(conversationId);
+            const conversation = await this.store.getConversationById(conversationId);
             if (!conversation) {
                 throw new Error(`Conversation with ID ${conversationId} not found`);
             }
@@ -151,7 +163,7 @@ class ConversationHandler extends EventEmitter {
             // Append-only (§4.6): append this single event atomically and carry
             // any state transition (e.g. END_CHAT -> audit), rather than rewriting
             // the whole chat_events array (which two tabs / a retry could clobber).
-            await db.appendChatEvent(conversationId, event, conversation.state);
+            await this.store.appendChatEvent(conversationId, event, conversation.state);
 
             switch (event.type) {
                 case CHAT_EVENT_TYPE.NEW_USER_MESSAGE:
@@ -363,10 +375,10 @@ class ConversationHandler extends EventEmitter {
 
     async updateConversationState(conversationId, newState) {
         try {
-            const conversation = await db.getConversationById(conversationId);
+            const conversation = await this.store.getConversationById(conversationId);
             if (conversation) {
                 conversation.state = newState;
-                await db.updateConversation(conversationId, conversation);
+                await this.store.updateConversation(conversationId, conversation);
                 this.emit('stateUpdated', newState);
                 console.log('Conversation state updated at conversationhandler:', newState);
             }
@@ -381,7 +393,7 @@ class ConversationHandler extends EventEmitter {
         if (!auditResponse) throw new Error('Audit response is undefined');
 
         try {
-            const conversation = await db.getConversationById(conversationId);
+            const conversation = await this.store.getConversationById(conversationId);
             if (!conversation) {
                 throw new Error(`Conversation with ID ${conversationId} not found`);
             }
@@ -395,7 +407,7 @@ class ConversationHandler extends EventEmitter {
                 await this.updateConversationState(conversationId, STATE.COMPLETE);
             }
 
-            await db.updateConversation(conversationId, conversation);
+            await this.store.updateConversation(conversationId, conversation);
         } catch (error) {
             console.error('Error in addAuditResponse:', error);
             throw error;
@@ -408,7 +420,7 @@ class ConversationHandler extends EventEmitter {
         };
 
         for (const conversation of conversations) {
-            const conversationData = await db.getConversationById(conversation.id);
+            const conversationData = await this.store.getConversationById(conversation.id);
             exportData.conversations.push(conversationData);
         }
 
@@ -419,19 +431,26 @@ class ConversationHandler extends EventEmitter {
         this.removeAllListeners();
     }
 
-    // Import conversations
+    // View-only replay: import exported conversations into this session's scope.
     async importExportedConversations(exportData) {
         for (const conversationData of exportData) {
-            db.addConversation(conversationData);
+            await this.store.addConversation({
+                ...conversationData,
+                studyId: this.scope.studyId ?? null,
+                userID: this.scope.userId ?? null,
+            });
         }
     }
 
-    // Delete all conversations
+    // View-only replay: clear this session's conversations (only this scope).
     async deleteAllConversations() {
-        return await db.resetDatabase();
+        return this.store.deleteConversations(this.scope);
     }
 }
 
-const conversationHandler = new ConversationHandler();
+/** @param {ConstructorParameters<typeof ConversationHandler>[0]} options */
+export function createConversationHandler(options) {
+    return new ConversationHandler(options);
+}
 
-export default conversationHandler;
+export default ConversationHandler;

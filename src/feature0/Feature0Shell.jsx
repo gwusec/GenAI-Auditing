@@ -5,7 +5,7 @@
 //   - signed-in investigator -> study dashboard
 //   - everyone else -> gate (login / join / demo)
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Button } from '../components/ui/button';
 import { Logout as LogoutIcon } from '../components/ui/icons';
 import App from '../App';
@@ -13,7 +13,8 @@ import { Feature0Provider, useFeature0 } from './Feature0Context';
 import Feature0Gate from './Feature0Gate';
 import ConsentGate from './ConsentGate';
 import StudyDashboard from './StudyDashboard';
-import { getConversationStore } from '../tools/stores';
+import { useBackend } from '../backend/TrailsContext';
+import { createDemoConversationStore } from '../backend';
 import { deriveRuntimeConfig, createDemoStudyConfig } from '../tools/studyConfig';
 
 export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
@@ -49,8 +50,9 @@ function ExitBar({ label, onExit }) {
 }
 
 function ShellInner({ appProps = {} }) {
+  const backend = useBackend();
   const {
-    user, activeStudyId, activeStudy, demoMode, previewMode, exitStudy,
+    user, activeStudyId, activeStudy, demoMode, previewMode, exitStudy, session,
     consentAgreed, recordConsent, attachConversation, completeConversation,
   } = useFeature0();
 
@@ -74,20 +76,23 @@ function ShellInner({ appProps = {} }) {
     ? resolveStudyRuntimeConfig({ base: { ...(appProps.config || {}) }, studyConfig: createDemoStudyConfig(), previewMode: false })
     : null), [demoMode, appProps.config]);
 
-  // Tag the persistence store with the active study so conversations are scoped
-  // to it (required by Supabase; ignored by local/demo storage).
-  useEffect(() => {
-    if (activeStudyId) {
-      try { getConversationStore().studyId = activeStudyId; } catch (_) { /* noop */ }
-    }
-  }, [activeStudyId]);
+  // The demo keeps its conversations in this browser, in a database of its own.
+  const demoStore = useMemo(() => (demoMode ? createDemoConversationStore() : null), [demoMode]);
 
-  // 0) Public demo — ephemeral, no backend, built-in study config.
+  // 0) Public demo — this browser only, built-in study config.
   if (demoMode) {
     return (
       <>
         <ExitBar label="Exit demo" onExit={exitStudy} />
-        <App {...appProps} userId="demo-guest" config={demoRuntimeConfig} />
+        <App
+          {...appProps}
+          key="demo"
+          store={demoStore}
+          relayClient={backend.relay}
+          scope={{ studyId: 'demo' }}
+          userId="demo-guest"
+          config={demoRuntimeConfig}
+        />
       </>
     );
   }
@@ -129,6 +134,10 @@ function ShellInner({ appProps = {} }) {
         <ExitBar label="Exit" onExit={exitStudy} />
         <App
           {...appProps}
+          key={`${activeStudyId}:${user.id}`}
+          store={backend.conversations}
+          relayClient={backend.relay}
+          scope={{ studyId: activeStudyId, sessionId: session?.id ?? null }}
           userId={user.id}
           config={studyRuntimeConfig}
           onConversationStart={attachConversation}
