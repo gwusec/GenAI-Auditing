@@ -144,6 +144,12 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
       spanHighlighting: { enabled: cfg.evaluation.spanHighlighting.enabled },
     },
 
+    // --- what auditors see while chatting ---
+    guidance: {
+      principles: [...(cfg.guidance.principles || [])],
+      sidebarMessage: cfg.guidance.sidebarMessage ?? '',
+    },
+
     // --- carried through for the session ---
     consent: { text: cfg.consent?.text ?? null, version: cfg.consent?.version ?? null },
     launchCapture: { enabled: cfg.launchCapture?.enabled ?? false },

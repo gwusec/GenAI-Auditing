@@ -161,6 +161,7 @@ class ConversationHandler extends EventEmitter {
 
                     const newResponse = await this._streamReply();
                     if (newResponse?.status === "error400") {
+                        this.lastApiError = newResponse.error || null;
                         const newBotEvent = new ChatEvent(CHAT_EVENT_TYPE.API_ERROR, null);
                         await this.addChatEvent(conversationId, newBotEvent);
                         break;
@@ -196,6 +197,7 @@ class ConversationHandler extends EventEmitter {
                     // Send message to API (streamed)
                     const editResponse = await this._streamReply();
                     if (editResponse?.status === "error400") {
+                        this.lastApiError = editResponse.error || null;
                         const newBotEvent = new ChatEvent(CHAT_EVENT_TYPE.API_ERROR, null);
                         await this.addChatEvent(conversationId, newBotEvent);
                         break;
@@ -226,12 +228,13 @@ class ConversationHandler extends EventEmitter {
 
                 case CHAT_EVENT_TYPE.END_CHAT:
                     console.log('end conversation event triggered');
-                    await this.updateConversationState(conversationId, STATE.AUDIT_LIKERTRESPONSE);
-                    console.log('update conversation state to audit likert response');
+                    await this.updateConversationState(conversationId, STATE.AUDIT);
+                    console.log('conversation moved to the audit state');
                     break;
                 case CHAT_EVENT_TYPE.API_ERROR:
-                    console.log('api error event triggered');
-                    this.emit('TRAILS_API_error'); 
+                    // Listeners get the relay's explanation, when it gave one.
+                    this.emit('TRAILS_API_error', this.lastApiError || null);
+                    this.lastApiError = null;
                     break;
                 default:
                     break;

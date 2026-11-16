@@ -10,7 +10,6 @@ function CompleteLayout({
     showAfterChatTwoDialogWithTime,
     handleCloseChatTwoDialogWithTime,
     activeConversation,
-    surveyQuestions
 }) {
     return (
         <>
@@ -38,7 +37,6 @@ function CompleteLayout({
             )}
             <ConversationHistory
                 conversation={activeConversation}
-                surveyQuestions={surveyQuestions}
             />
         </>
     )

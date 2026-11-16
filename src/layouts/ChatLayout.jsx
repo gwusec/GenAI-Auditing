@@ -1,7 +1,7 @@
 import { Button } from "../components/ui/button";
 import { Typography } from "../components/ui/layout";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
-import { AppState } from "../App";
+import { AppState } from "../appState";
 
 function ChatLayout({
     isViewOnly = false,

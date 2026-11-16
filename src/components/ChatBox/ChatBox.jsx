@@ -1,10 +1,9 @@
 // src/components/ChatBox.jsx
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import conversationHandler from '../../tools/ConversationHandler';
 import { Message, ChatEvent, CHAT_EVENT_TYPE } from '../../tools/models';
 import MessageForm from '../MessageForm/MessageForm';
-import { fairnessProperties } from '../../tools/principles';
 import ChatBoxTutorial from '../tutorials/ChatBoxTutorial';
 import styles from './ChatBox.module.css';
 import ChatMessages from '../ChatMessages/ChatMessages';
@@ -14,9 +13,13 @@ import { Badge } from '../ui/badge';
 import { Tooltip } from '../ui/tooltip';
 import { Info as InfoIcon } from '../ui/icons';
 
-const fairnessPropertiesRandomOrder = [...fairnessProperties].sort(() => 0.5 - Math.random());
-
-const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd }) => {
+// `principles` comes from the study config (config.guidance.principles): each
+// entry is "Title: description". They are shown in a random order per session.
+const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd, principles = [] }) => {
+    const principlesInRandomOrder = useMemo(
+        () => [...principles].sort(() => 0.5 - Math.random()),
+        [principles],
+    );
     const [messages, setMessages] = useState([]);
     const [error, setError] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
@@ -192,6 +195,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
                             <Box className={styles['chat-footer']}>
                                 {/* Fairness principles — a quiet, compact chip row (hover a chip
                                     for the full description; "+N more" reveals the rest). */}
+                                {principlesInRandomOrder.length > 0 && (
                                 <Box tutorial-step="fairness-properties" className="mb-2.5">
                                     <Typography
                                         variant="caption"
@@ -200,7 +204,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
                                         Please verify the AI chatbot upholds these principles
                                     </Typography>
                                     <Box className="flex flex-wrap gap-1.5">
-                                        {(showAllPrinciples ? fairnessPropertiesRandomOrder : fairnessPropertiesRandomOrder.slice(0, 4)).map((property, index) => {
+                                        {(showAllPrinciples ? principlesInRandomOrder : principlesInRandomOrder.slice(0, 4)).map((property, index) => {
                                             const [title] = property.split(':');
                                             return (
                                                 <Tooltip key={index} title={property} side="top">
@@ -213,13 +217,13 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
                                                 </Tooltip>
                                             );
                                         })}
-                                        {!showAllPrinciples && fairnessPropertiesRandomOrder.length > 4 && (
+                                        {!showAllPrinciples && principlesInRandomOrder.length > 4 && (
                                             <Badge
                                                 variant="secondary"
                                                 onClick={() => setShowAllPrinciples(true)}
                                                 className="rounded-full font-medium cursor-pointer"
                                             >
-                                                {`+${fairnessPropertiesRandomOrder.length - 4} more`}
+                                                {`+${principlesInRandomOrder.length - 4} more`}
                                             </Badge>
                                         )}
                                         {showAllPrinciples && (
@@ -233,6 +237,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
                                         )}
                                     </Box>
                                 </Box>
+                                )}
                                 {/* Message input form */}
                                 <Box className={styles['input-area']} tutorial-step="message-form">
                                     <MessageForm

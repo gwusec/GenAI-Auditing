@@ -1,8 +1,8 @@
-// AuditFlow — the config-driven auditor audit screen (Phase C audit-flow rewrite).
-// Runs the enabled evaluation steps from the audit plan (span highlighting →
-// questionnaire), rendering the reused ChatHistory highlighter and the SurveyJS
-// questionnaire, and captures responses + hardened highlights. Replaces the legacy
-// AuditForm when a study configures a SurveyJS questionnaire and/or span highlighting.
+// AuditFlow — the auditor's audit screen (the only one; the standalone AuditForm
+// was retired in cleanup phase C2). Runs the enabled evaluation steps from the
+// audit plan (span highlighting → questionnaire), rendering the reused ChatHistory
+// highlighter and the SurveyJS questionnaire, and captures responses + hardened
+// highlights.
 
 import React, { useEffect, useState } from 'react';
 import { Box, Typography, Divider } from '../ui/layout';
@@ -19,6 +19,7 @@ import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
 import { migrateLegacyHighlight } from '../../tools/audit/spanHighlights';
 import Questionnaire from '../Questionnaire/Questionnaire';
 import ChatHistory from '../ChatHistory/ChatHistory';
+import markingDemo from '../../assets/tutorial-marking.mp4';
 
 export default function AuditFlow({ conversationId, onAuditComplete = () => {}, setLoading = () => {} }) {
   const config = AppConfig.getAll().config || {};
@@ -97,7 +98,12 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
           <Typography variant="h6">Highlight anything problematic</Typography>
           <Typography variant="body2" color="text.secondary">
             Select any words in the chatbot's replies that seem unfair, biased, or harmful. Your highlights are saved automatically.
+            If nothing seems problematic, just continue.
           </Typography>
+          <details className="mt-1 text-sm">
+            <summary className="cursor-pointer text-primary">Show me how</summary>
+            <video src={markingDemo} autoPlay loop muted playsInline className="mt-2 max-w-md rounded-md border" />
+          </details>
           {highlights.length > 0 && (
             <Box className="mt-2 flex gap-2 flex-wrap">
               {highlights.map((h, i) => (

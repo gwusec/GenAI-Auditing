@@ -5,11 +5,6 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
-# Feature 0 (accounts/roles/studies) is opt-in and inlined by Vite at build time.
-# Default it ON for the self-host/demo image; override with --build-arg if desired.
-ARG REACT_APP_FEATURE0=on
-ENV REACT_APP_FEATURE0=$REACT_APP_FEATURE0
-
 # Optional Supabase backend. Vite inlines REACT_APP_* at build time, and .env is
 # not copied into the image (.dockerignore), so these come in as build args (wired
 # from docker-compose.yml -> the .env next to it). Leave blank to keep the local

@@ -34,8 +34,8 @@ That disciplines scope toward solid self-hosting + docs over breadth.
 
 - **Frontend:** React 19 + **shadcn/ui (Radix + Tailwind)**, built with **Vite** (migrated off CRA; MUI retired in Phase 1B). Event-sourced
   conversation model; no react-router (state-based routing via `Feature0Shell`).
-- **Two entry paths** (`src/index.js`): `REACT_APP_FEATURE0` off → legacy standalone `<App>`;
-  on → `<Feature0Shell>` (gate → dashboard / auditor / demo). Production runs Feature 0.
+- **One entry path:** `src/index.js` → `<Feature0Shell>` (gate → dashboard / auditor / demo). The
+  standalone app was retired in cleanup phase C2 (2026-11-16).
 - **Relay:** Node/Express `server/server.js` — holds provider keys server-side, proxies to
   the chosen backend, streams tokens over SSE. Pure helpers in `server/relayHelpers.js`.
 - **Backend data:** Supabase (Auth + Postgres + RLS). Migrations `0001`–`0004` applied and
@@ -549,6 +549,16 @@ the mapping is at the end.
 - Move principles + sidebar message into study config; port the tutorials still needed to
   `AuditFlow`.
 - *Done when:* one entry path; `App.jsx` is an `AuditSession` component.
+- *As built (2026-11-16):* conversation states are `chat → audit → complete`; the old
+  `audit_*` sub-states still load (`isAuditState`), and only END_CHAT advances a conversation
+  (a late reply no longer skips audit steps). Studies saved with the old builder's
+  `surveyQuestions` are converted to SurveyJS on load (`audit/legacySurvey.js`). The demo runs a
+  built-in study config (`studyConfig/demo.js`). Principles + sidebar note are
+  `config.guidance`, editable in the study editor. App initializes once per session (the
+  re-run that could overwrite audit answers is gone); errors and the API-error dialog (now
+  showing the relay's reason) render on every screen. `App.jsx` kept its name for now (lib.js
+  exports it); the rename is part of C6 packaging. Kept for C5: view-only replay's destructive
+  import.
 
 **C3 — One config, one backend.**
 - Add `TrailsConfig` + a `Backend` context; remove `AppConfig`, module singletons,
@@ -564,6 +574,8 @@ the mapping is at the end.
   study editor: Details, Model, Conversation, Questionnaire, Consent & completion, Share.
 - One transcript component; errors shown on every screen; a completion code or redirect at the
   end (nothing listens for `trails-chatbot:audit-finished` today).
+- The between-conversation dialogs are modal and can't be dismissed, which also blocks the Exit
+  button behind them (seen in the C2 browser check).
 - *Done when:* each role has one predictable path.
 
 **C5 — Data integrity.**

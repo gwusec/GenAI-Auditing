@@ -14,7 +14,6 @@ function CompletePage(
     {
         isViewOnly,
         activeConversation,
-        surveyQuestions,
         conversations,
         timerSystem,
         STATE,
@@ -107,7 +106,6 @@ function CompletePage(
             showAfterChatTwoDialogWithTime,
             handleCloseChatTwoDialogWithTime,
             activeConversation,
-            surveyQuestions
         }} />
     )
 }

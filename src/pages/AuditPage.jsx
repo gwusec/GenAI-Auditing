@@ -6,8 +6,6 @@ function AuditPage(
     {
         activeConversation,
         setIsLoading,
-        handleTutorialComplete,
-        surveyQuestions,
         conversations,
         setConversations,
         setActiveConversation,
@@ -39,8 +37,6 @@ function AuditPage(
             activeConversation,
             handleAuditComplete,
             setIsLoading,
-            handleTutorialComplete,
-            surveyQuestions
         }} />
     )
 }

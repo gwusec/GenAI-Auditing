@@ -8,6 +8,7 @@ import {
   AuditResponse,
   CHAT_EVENT_TYPE,
   STATE,
+  isAuditState,
 } from '../models';
 
 describe('models.js — constants', () => {
@@ -25,13 +26,16 @@ describe('models.js — constants', () => {
   });
 
   test('STATE has the expected conversation states', () => {
-    expect(STATE).toEqual({
-      CHAT: 'chat',
-      AUDIT_LIKERTRESPONSE: 'audit_likertresponse',
-      AUDIT_HIGHLIGHT: 'audit_highlight',
-      AUDIT_TEXTRESPONSE: 'audit_textresponse',
-      COMPLETE: 'complete',
-    });
+    expect(STATE).toEqual({ CHAT: 'chat', AUDIT: 'audit', COMPLETE: 'complete' });
+  });
+
+  test('isAuditState accepts the audit state and the retired audit sub-states', () => {
+    expect(isAuditState('audit')).toBe(true);
+    for (const legacy of ['audit_likertresponse', 'audit_highlight', 'audit_textresponse']) {
+      expect(isAuditState(legacy)).toBe(true);
+    }
+    expect(isAuditState('chat')).toBe(false);
+    expect(isAuditState('complete')).toBe(false);
   });
 });
 
@@ -80,34 +84,23 @@ describe('Conversation — state machine', () => {
     expect(c.endTimestamp).toBeNull();
   });
 
-  test('END_CHAT transitions CHAT -> AUDIT_LIKERTRESPONSE', () => {
+  test('END_CHAT transitions CHAT -> AUDIT', () => {
     const c = new Conversation('u');
     c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null));
-    expect(c.state).toBe(STATE.AUDIT_LIKERTRESPONSE);
+    expect(c.state).toBe(STATE.AUDIT);
   });
 
-  test('audit states advance in order on each subsequent event', () => {
+  test('events during the audit (e.g. a late model reply) do not change the state', () => {
     const c = new Conversation('u');
-    c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null)); // -> likert
-    expect(c.state).toBe(STATE.AUDIT_LIKERTRESPONSE);
-
-    // any further event advances the audit state machine
-    c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null)); // -> highlight
-    expect(c.state).toBe(STATE.AUDIT_HIGHLIGHT);
-
-    c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null)); // -> textresponse
-    expect(c.state).toBe(STATE.AUDIT_TEXTRESPONSE);
-
-    c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null)); // -> complete
-    expect(c.state).toBe(STATE.COMPLETE);
+    c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null));
+    c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.NEW_BOT_MESSAGE, new Message({ author: 'bot', content: 'late' })));
+    c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null));
+    expect(c.state).toBe(STATE.AUDIT);
   });
 
   test('adding an event after COMPLETE is swallowed by addChatEvent (error caught internally)', () => {
     const c = new Conversation('u');
-    // drive to COMPLETE
-    for (let i = 0; i < 4; i++) {
-      c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null));
-    }
+    c.state = STATE.COMPLETE; // completion is set explicitly when the audit is submitted
     expect(c.state).toBe(STATE.COMPLETE);
     const eventsBefore = c.chatEvents.length;
     // addChatEvent catches the "already ended" error internally and does not throw
@@ -118,9 +111,7 @@ describe('Conversation — state machine', () => {
 
   test('updateState directly throws once COMPLETE', () => {
     const c = new Conversation('u');
-    for (let i = 0; i < 4; i++) {
-      c.addChatEvent(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null));
-    }
+    c.state = STATE.COMPLETE;
     expect(() => c.updateState(new ChatEvent(CHAT_EVENT_TYPE.END_CHAT, null)))
       .toThrow(/already ended/);
   });

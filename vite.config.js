@@ -13,8 +13,8 @@ export default defineConfig(({ mode }) => {
   const isTest = mode === 'test' || !!process.env.VITEST;
 
   // Collect REACT_APP_* from .env files AND the shell environment, so that both
-  //   REACT_APP_FEATURE0=on npm run dev        (shell var)
-  //   REACT_APP_FEATURE0=on   in a .env file   (dotenv file)
+  //   REACT_APP_PERSISTENCE=supabase npm run dev        (shell var)
+  //   REACT_APP_PERSISTENCE=supabase   in a .env file   (dotenv file)
   // behave exactly as they did under CRA.
   const fileEnv = loadEnv(mode, process.cwd(), '');
   const reactAppEnv = {};

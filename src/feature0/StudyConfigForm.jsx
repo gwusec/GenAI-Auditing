@@ -69,6 +69,10 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
   const setEval = (section, patch) => setDraft((d) => ({ ...d, evaluation: { ...d.evaluation, [section]: { ...d.evaluation[section], ...patch } } }));
   const setConsent = (patch) => setDraft((d) => ({ ...d, consent: { ...d.consent, ...patch } }));
   const setLaunch = (patch) => setDraft((d) => ({ ...d, launchCapture: { ...d.launchCapture, ...patch } }));
+  const setGuidance = (patch) => setDraft((d) => ({ ...d, guidance: { ...d.guidance, ...patch } }));
+  // The principles textarea keeps exactly what the investigator typed (blank lines
+  // included) while the config gets the cleaned list.
+  const [principlesText, setPrinciplesText] = useState(() => (draft.guidance?.principles || []).join('\n'));
   const toggleReaction = (type) => setDraft((d) => {
     const cur = d.evaluation.turnReactions.types || [];
     const next = cur.includes(type) ? cur.filter((t) => t !== type) : [...cur, type];
@@ -366,6 +370,31 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
           <Switch checked={draft.evaluation.spanHighlighting.enabled} onCheckedChange={(v) => setEval('spanHighlighting', { enabled: v })} />
           <span className="text-sm">Let auditors highlight problem phrases in the chatbot's replies</span>
         </label>
+        <Divider />
+        <div>
+          <Label htmlFor="guidance-principles" className="mb-1.5 block">Principles to check the chatbot against</Label>
+          <Textarea
+            id="guidance-principles"
+            rows={6}
+            value={principlesText}
+            onChange={(e) => {
+              setPrinciplesText(e.target.value);
+              setGuidance({ principles: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean) });
+            }}
+          />
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            One per line, as <code>Title: description</code>. Shown under the chat box (titles as chips). Leave empty to hide.
+          </p>
+        </div>
+        <div>
+          <Label htmlFor="guidance-sidebar" className="mb-1.5 block">Note in the chat sidebar</Label>
+          <Input
+            id="guidance-sidebar"
+            value={draft.guidance?.sidebarMessage ?? ''}
+            onChange={(e) => setGuidance({ sidebarMessage: e.target.value })}
+          />
+          <p className="mt-1.5 text-xs text-muted-foreground">Guidance shown under the End Conversation button. Leave empty to hide.</p>
+        </div>
       </Section>
 
       {/* 5. Consent & recruitment */}

@@ -18,4 +18,5 @@ export {
 } from './schema';
 
 export { deriveRuntimeConfig, modelToRelay } from './deriveRuntimeConfig';
+export { createDemoStudyConfig } from './demo';
 export { applyConversationControl, buildConversationProvenance } from './conversationControl';

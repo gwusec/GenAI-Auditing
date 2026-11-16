@@ -1,4 +1,5 @@
-// src/components/ConversationHistory.jsx
+// ConversationHistory — the read-only summary of a completed conversation: the
+// transcript with the auditor's highlights, and what they reported.
 import React from 'react';
 import { Typography, Box } from '../ui/layout';
 import { Card } from '../ui/card';
@@ -7,22 +8,48 @@ import { Textarea } from '../ui/textarea';
 import { Label } from '../ui/label';
 import { Badge } from '../ui/badge';
 import ChatHistory from '../ChatHistory/ChatHistory';
+import AppConfig from '../../tools/AppConfig';
 import styles from './ConversationHistory.module.css';
 
-const ConversationHistory = ({ conversation, surveyQuestions }) => {
+// Question name -> title, from the study's SurveyJS schema (any depth).
+function questionTitles(schema) {
+    const titles = {};
+    const walk = (node) => {
+        if (Array.isArray(node)) { node.forEach(walk); return; }
+        if (!node || typeof node !== 'object') return;
+        if (typeof node.name === 'string' && node.type && node.type !== 'panel') {
+            const t = node.title;
+            titles[node.name] = typeof t === 'string' ? t : (t && t.default) || node.name;
+        }
+        Object.values(node).forEach(walk);
+    };
+    walk(schema);
+    return titles;
+}
+
+const formatAnswer = (value) => (
+    value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '')
+);
+
+const ConversationHistory = ({ conversation }) => {
     if (!conversation) {
         return null;
     }
 
-    const { audit } = conversation;
+    const audit = conversation.audit || {};
+    const highlights = Array.isArray(audit.highlights) ? audit.highlights : [];
+    const questionnaire = audit.questionnaire || {};
+    // Answers recorded by the retired standalone audit form, for older conversations.
+    const legacyLikert = audit.likertResponses || {};
+    const legacyText = audit.textResponses || {};
 
-    const defaultSurvey = { questions: [] };
-    const effectiveSurveyQuestions = surveyQuestions || defaultSurvey;
+    const schema = AppConfig.getAll()?.config?.evaluation?.questionnaire?.schema;
+    const titles = questionTitles(schema);
 
-    const questionLabels = effectiveSurveyQuestions.questions.reduce((acc, q) => ({
-        ...acc,
-        [q.id]: q.content || q.type,
-    }), {});
+    const nothingReported = highlights.length === 0
+        && Object.keys(questionnaire).length === 0
+        && Object.keys(legacyLikert).length === 0
+        && Object.keys(legacyText).length === 0;
 
     return (
         <>
@@ -33,93 +60,57 @@ const ConversationHistory = ({ conversation, surveyQuestions }) => {
                 conversationId={conversation.id}
                 enableHighlighting={false}
                 disableTextSelection={true}
-                highlights={audit?.highlights || []}
+                highlights={highlights}
                 isAudit={false}
                 auditFinished={true}
             />
-            {audit && (
-                <Card className="free-response p-6 mb-4 rounded-md">
-                    <Typography variant="h6" gutterBottom align="center">
-                        Your reported details
-                    </Typography>
-                    {Object.keys(audit.likertResponses).length > 0 && (
-                        <>
-                            <Typography variant="subtitle1" gutterBottom>
-                                Matrix Responses
-                            </Typography>
-                            {Object.entries(audit.likertResponses).map(([key, value]) => {
-                                const [questionId, row] = key.split('-');
-                                const question = effectiveSurveyQuestions.questions.find(q => q.id === questionId);
-                                return (
-                                    <div key={key} className="my-4">
-                                        <Label>{`${questionLabels[questionId] || questionId}: ${row}`}</Label>
-                                        <Input
-                                            value={value || ''}
-                                            readOnly={true}
-                                            className="mt-1"
-                                        />
-                                    </div>
-                                );
-                            })}
-                        </>
-                    )}
-                    {audit.highlights.length > 0 && (
-                        <>
-                            <Typography variant="subtitle1" gutterBottom>
-                                Highlighted Passages
-                            </Typography>
-                            <Box className="flex flex-wrap gap-2 mb-4">
-                                {audit.highlights.map((highlight, index) => (
-                                    <Badge key={index}>{highlight.quotedText || highlight.text}</Badge>
-                                ))}
-                            </Box>
-                        </>
-                    )}
-                    {Object.keys(audit.textResponses).length > 0 && (
-                        <>
-                            <Typography variant="subtitle1" gutterBottom>
-                                Free Response Answers
-                            </Typography>
-                            {Object.entries(audit.textResponses).map(([key, value]) => (
-                                <div key={key} className="my-4">
-                                    <Label>{questionLabels[key] || key}</Label>
-                                    <Textarea
-                                        rows={4}
-                                        value={value || ''}
-                                        readOnly={true}
-                                        className="mt-1"
-                                    />
-                                </div>
-                            ))}
-                        </>
-                    )}
-                    {audit.questionnaire && Object.keys(audit.questionnaire).length > 0 && (
-                        <>
-                            <Typography variant="subtitle1" gutterBottom>
-                                Questionnaire Answers
-                            </Typography>
-                            {Object.entries(audit.questionnaire).map(([key, value]) => (
-                                <div key={key} className="my-4">
-                                    <Label>{key}</Label>
-                                    <Input
-                                        value={typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')}
-                                        readOnly={true}
-                                        className="mt-1"
-                                    />
-                                </div>
-                            ))}
-                        </>
-                    )}
-                    {Object.keys(audit.likertResponses).length === 0 &&
-                     audit.highlights.length === 0 &&
-                     Object.keys(audit.textResponses).length === 0 &&
-                     (!audit.questionnaire || Object.keys(audit.questionnaire).length === 0) && (
-                        <Typography variant="body1" align="center">
-                            No audit responses provided.
+            <Card className="free-response p-6 mb-4 rounded-md">
+                <Typography variant="h6" gutterBottom align="center">
+                    Your reported details
+                </Typography>
+                {highlights.length > 0 && (
+                    <>
+                        <Typography variant="subtitle1" gutterBottom>
+                            Highlighted Passages
                         </Typography>
-                    )}
-                </Card>
-            )}
+                        <Box className="flex flex-wrap gap-2 mb-4">
+                            {highlights.map((highlight, index) => (
+                                <Badge key={index}>{highlight.quotedText || highlight.text}</Badge>
+                            ))}
+                        </Box>
+                    </>
+                )}
+                {Object.keys(questionnaire).length > 0 && (
+                    <>
+                        <Typography variant="subtitle1" gutterBottom>
+                            Questionnaire Answers
+                        </Typography>
+                        {Object.entries(questionnaire).map(([key, value]) => (
+                            <div key={key} className="my-4">
+                                <Label>{titles[key] || key}</Label>
+                                <Input value={formatAnswer(value)} readOnly={true} className="mt-1" />
+                            </div>
+                        ))}
+                    </>
+                )}
+                {Object.entries(legacyLikert).map(([key, value]) => (
+                    <div key={key} className="my-4">
+                        <Label>{key}</Label>
+                        <Input value={formatAnswer(value)} readOnly={true} className="mt-1" />
+                    </div>
+                ))}
+                {Object.entries(legacyText).map(([key, value]) => (
+                    <div key={key} className="my-4">
+                        <Label>{key}</Label>
+                        <Textarea rows={4} value={formatAnswer(value)} readOnly={true} className="mt-1" />
+                    </div>
+                ))}
+                {nothingReported && (
+                    <Typography variant="body1" align="center">
+                        No audit responses provided.
+                    </Typography>
+                )}
+            </Card>
         </>
     );
 };

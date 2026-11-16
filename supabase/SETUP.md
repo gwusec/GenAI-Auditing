@@ -67,7 +67,6 @@ REACT_APP_STUDIES=supabase
 REACT_APP_PERSISTENCE=supabase
 
 # turn on Feature 0
-REACT_APP_FEATURE0=on
 ```
 
 Create one shared client (`src/tools/supabaseClient.js`):

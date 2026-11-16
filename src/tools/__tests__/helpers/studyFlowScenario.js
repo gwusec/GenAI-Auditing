@@ -106,7 +106,7 @@ export function registerSharedFlowTests(getResult, getApiClient) {
       CHAT_EVENT_TYPE.END_CHAT,
     ]);
     expect(r.botMessage.content).toBe(BOT_REPLY);
-    expect(r.afterChat.state).toBe(STATE.AUDIT_LIKERTRESPONSE);
+    expect(r.afterChat.state).toBe(STATE.AUDIT);
 
     const api = getApiClient();
     expect(api.sendChatMessageStream).toHaveBeenCalledTimes(1);

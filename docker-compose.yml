@@ -6,8 +6,6 @@ services:
       context: .
       dockerfile: dockerfile
       args:
-        # Feature 0 (investigator studies / config / auditor join) on by default.
-        REACT_APP_FEATURE0: "on"
         # Optional Supabase backend — values come from the .env next to this file.
         # Blank = keep the local mock/IndexedDB backend.
         REACT_APP_SUPABASE_URL: ${REACT_APP_SUPABASE_URL:-}

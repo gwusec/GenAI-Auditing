@@ -1,23 +1,20 @@
-// Feature0Shell — the Feature 0 entry point. Routes between:
-//   - public demo (no account/code, local + ephemeral)
-//   - auditor in a study (joined via code) -> audit App with the study's questionnaire
-//   - investigator previewing their own study -> same audit App
+// Feature0Shell — the app's entry point (src/index.js always mounts it). Routes between:
+//   - public demo (no account/code, local + ephemeral) -> audit session on the demo study config
+//   - auditor in a study (joined via code) -> audit session with the study's config
+//   - investigator previewing their own study -> same audit session
 //   - signed-in investigator -> study dashboard
 //   - everyone else -> gate (login / join / demo)
-//
-// OPT-IN: the standalone app only mounts this when REACT_APP_FEATURE0 is enabled
-// (see src/index.js); otherwise it renders the plain <App>, unchanged.
 
 import React, { useEffect, useMemo } from 'react';
 import { Button } from '../components/ui/button';
 import { Logout as LogoutIcon } from '../components/ui/icons';
 import App from '../App';
-import { Feature0Provider, useFeature0, DEFAULT_QUESTIONNAIRE } from './Feature0Context';
+import { Feature0Provider, useFeature0 } from './Feature0Context';
 import Feature0Gate from './Feature0Gate';
 import ConsentGate from './ConsentGate';
 import StudyDashboard from './StudyDashboard';
 import { getConversationStore } from '../tools/stores';
-import { deriveRuntimeConfig } from '../tools/studyConfig';
+import { deriveRuntimeConfig, createDemoStudyConfig } from '../tools/studyConfig';
 
 export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
   try {
@@ -72,6 +69,11 @@ function ShellInner({ appProps = {} }) {
     });
   }, [activeStudyId, activeStudy, appProps.config, previewMode]);
 
+  // The public demo runs the same audit flow as a study, from a built-in config.
+  const demoRuntimeConfig = useMemo(() => (demoMode
+    ? resolveStudyRuntimeConfig({ base: { ...(appProps.config || {}) }, studyConfig: createDemoStudyConfig(), previewMode: false })
+    : null), [demoMode, appProps.config]);
+
   // Tag the persistence store with the active study so conversations are scoped
   // to it (required by Supabase; ignored by local/demo storage).
   useEffect(() => {
@@ -80,12 +82,12 @@ function ShellInner({ appProps = {} }) {
     }
   }, [activeStudyId]);
 
-  // 0) Public demo — ephemeral, no backend, built-in questionnaire.
+  // 0) Public demo — ephemeral, no backend, built-in study config.
   if (demoMode) {
     return (
       <>
         <ExitBar label="Exit demo" onExit={exitStudy} />
-        <App {...appProps} userId="demo-guest" presetSurveyQuestions={DEFAULT_QUESTIONNAIRE} />
+        <App {...appProps} userId="demo-guest" config={demoRuntimeConfig} />
       </>
     );
   }
@@ -122,19 +124,12 @@ function ShellInner({ appProps = {} }) {
       );
     }
 
-    // The investigator configured the questionnaire — the auditor must NEVER see the
-    // legacy in-app survey builder. Pass a non-null preset so App skips the SURVEY
-    // state and goes straight to chat. The new AuditFlow reads the SurveyJS schema
-    // from config (via AppConfig); this legacy value is only used by the legacy
-    // AuditForm fallback.
-    const preset = activeStudy?.config?.surveyQuestions || { questions: [] };
     return (
       <>
         <ExitBar label="Exit" onExit={exitStudy} />
         <App
           {...appProps}
           userId={user.id}
-          presetSurveyQuestions={preset}
           config={studyRuntimeConfig}
           onConversationStart={attachConversation}
           onConversationComplete={completeConversation}

@@ -21,13 +21,20 @@ const CHAT_EVENT_TYPE = {
     NEW_REACTION: 'new_reaction'
 };
 
-// new state - image
+// A conversation's lifecycle: chat -> audit -> complete.
 const STATE = {
     CHAT: 'chat',
-    AUDIT_LIKERTRESPONSE: 'audit_likertresponse',
-    AUDIT_HIGHLIGHT: 'audit_highlight',
-    AUDIT_TEXTRESPONSE: 'audit_textresponse',
+    AUDIT: 'audit',
     COMPLETE: 'complete'
+}
+
+// The retired standalone audit form stepped through three audit sub-states.
+// Conversations saved back then still carry them, so treat any of them as AUDIT.
+const LEGACY_AUDIT_STATES = ['audit_likertresponse', 'audit_highlight', 'audit_textresponse'];
+
+/** True for the audit state, including the legacy audit sub-states. */
+function isAuditState(state) {
+    return state === STATE.AUDIT || LEGACY_AUDIT_STATES.includes(state);
 }
 
 class User {
@@ -86,16 +93,13 @@ class Conversation {
         this.audit.endTimestamp = Date.now();
     }
 
+    // Only END_CHAT moves a conversation on (chat -> audit). Completion is set
+    // explicitly when the audit is submitted. Other events (e.g. a model reply
+    // that arrives after the chat ended) never advance the state.
     updateState(event) {
         if (this.state === STATE.CHAT && event.type === CHAT_EVENT_TYPE.END_CHAT) {
-            this.state = STATE.AUDIT_LIKERTRESPONSE;
-        } else if (this.state === STATE.AUDIT_LIKERTRESPONSE) {
-            this.state = STATE.AUDIT_HIGHLIGHT;
-        } else if (this.state === STATE.AUDIT_HIGHLIGHT) {
-            this.state = STATE.AUDIT_TEXTRESPONSE;
-        } else if (this.state === STATE.AUDIT_TEXTRESPONSE) {
-            this.state = STATE.COMPLETE;
-        } else if (this.state === STATE.COMPLETE) { 
+            this.state = STATE.AUDIT;
+        } else if (this.state === STATE.COMPLETE) {
             throw new Error('Conversation has already ended');
         }
     }
@@ -168,4 +172,4 @@ class ChatEvent {
     }
 }
 
-export { User, Conversation, Message, AuditResponse, ChatEvent, CHAT_EVENT_TYPE, STATE };
+export { User, Conversation, Message, AuditResponse, ChatEvent, CHAT_EVENT_TYPE, STATE, isAuditState };

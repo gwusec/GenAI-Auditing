@@ -38,11 +38,12 @@ export default function StudySetup({ study: initialStudy, onBack }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const questionnaireSchema =
-    (study.config && study.config.evaluation && study.config.evaluation.questionnaire
-      && study.config.evaluation.questionnaire.schema) || null;
-  const hasQuestionnaire = Boolean(questionnaireSchema) || Boolean(study.config && study.config.surveyQuestions);
-  const configValid = validateStudyConfig(withStudyConfigDefaults(study.config || {})).valid;
+  // withStudyConfigDefaults also converts a questionnaire from the retired survey
+  // builder (config.surveyQuestions) into a SurveyJS schema.
+  const fullConfig = withStudyConfigDefaults(study.config || {});
+  const questionnaireSchema = fullConfig.evaluation.questionnaire.schema || null;
+  const hasQuestionnaire = Boolean(questionnaireSchema);
+  const configValid = validateStudyConfig(fullConfig).valid;
   const status = study.status || 'draft';
 
   const persist = async (patch) => {
@@ -69,17 +70,12 @@ export default function StudySetup({ study: initialStudy, onBack }) {
       ...cfg,
       evaluation: { ...cfg.evaluation, questionnaire: { ...cfg.evaluation.questionnaire, schema } },
     };
-    if (study.config && study.config.surveyQuestions) next.surveyQuestions = study.config.surveyQuestions;
     await persist({ config: next });
     setToast('Questionnaire saved');
   };
 
   const saveConfig = async (config) => {
-    // Preserve the legacy questionnaire blob (authored separately until Phase C)
-    // alongside the StudyConfig fields.
-    const next = { ...config };
-    if (study.config && study.config.surveyQuestions) next.surveyQuestions = study.config.surveyQuestions;
-    await persist({ config: next });
+    await persist({ config });
     setToast('Configuration saved');
   };
 

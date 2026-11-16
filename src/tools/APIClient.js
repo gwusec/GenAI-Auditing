@@ -128,7 +128,8 @@ const apiClient = (() => {
           err.response?.status ?? '(no status)'
         );
         if (err.response && err.response.status === 400) {
-          return {status: "error400", data: null};
+          // The relay's message says why (e.g. a model server it doesn't allow).
+          return {status: "error400", data: null, error: err.response.data && err.response.data.error};
         }
         // (Removed the old "Are you down?" probe: it fired a real upstream
         // model call on every non-400 error, and its success check tested a
@@ -184,7 +185,7 @@ const apiClient = (() => {
         try { data = await res.json(); } catch (_) { /* ignore */ }
         if (!res.ok) {
           console.error('[ERROR] Error sending chat message:', res.status);
-          if (res.status === 400) return { status: 'error400', data: null };
+          if (res.status === 400) return { status: 'error400', data: null, error: data && data.error };
           throw new Error(`Relay error ${res.status}`);
         }
         return { status: 'success', data };
