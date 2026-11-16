@@ -1,5 +1,6 @@
 import axios from 'axios';
 import AppConfig from "./AppConfig";
+import { relayAuthHeaders } from './relayClient';
 
 // Parse Server-Sent Events out of an accumulating buffer. Pure + synchronous so
 // it can be unit-tested: returns the decoded events found and the unconsumed
@@ -111,11 +112,12 @@ const apiClient = (() => {
         if (relay.backend === 'webllm') {
           return await runWebLLM(llmMessages, relay, {});
         }
+        // In a Supabase deployment the relay requires the user's sign-in token.
         const response = await instance.post('/chat', {
           messages: llmMessages,
           pid: userId,
           relay
-        });
+        }, { headers: await relayAuthHeaders() });
         return {status: "success", data: response.data};
       } catch (err) {
         // Log only message + status: the full axios error embeds the request
@@ -167,7 +169,7 @@ const apiClient = (() => {
       try {
         res = await fetch(`${base}/chat`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(await relayAuthHeaders()) },
           body: JSON.stringify({ messages: llmMessages, pid: userId, relay, stream: true }),
         });
       } catch (err) {

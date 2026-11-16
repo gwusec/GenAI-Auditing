@@ -116,7 +116,9 @@ Part E and report any errors.
 ## Production hardening (when you go beyond local)
 - Put both stacks behind HTTPS (a reverse proxy / Caddy / nginx); set
   `REACT_APP_SUPABASE_URL` and `API_EXTERNAL_URL` to the https domain.
-- Set the relay `ALLOWED_ORIGINS` to your exact app origin (not `*`).
+- Leave the relay's `ALLOWED_ORIGINS` blank (same-origin only) unless another site must
+  call it; never `*`. If a reverse proxy sits in front, set `TRUST_PROXY` (e.g. `1`).
+- List exactly the model servers studies may use in `OLLAMA_URLS` / `VLLM_URLS`.
 - Rotate all Supabase secrets/keys; restrict Postgres exposure.
 - Configure SMTP in the Supabase `.env` for investigator email verification/invites.
 - Back up the Postgres volume.

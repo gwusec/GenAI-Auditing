@@ -33,3 +33,17 @@ test('preserves links, GFM lists, and serialized audit marks', () => {
     expect(html).toContain('<mark data-id="finding-1"');
     expect(html).toContain('flagged text</mark>');
 });
+
+// Model output is untrusted: none of these may survive as live HTML.
+test.each([
+    ['an iframe with srcdoc', 'Hi <iframe srcdoc="<script>parent.alert(1)</script>"></iframe>', /<iframe|srcdoc/i],
+    ['a script tag', 'Hi <script>alert(1)</script>', /<script/i],
+    ['an event handler', 'Hi <img src="x" onerror="alert(1)">', /onerror/i],
+    ['a javascript: link', '[click](javascript:alert(1))', /javascript:/i],
+    ['inline HTML javascript: link', '<a href="javascript:alert(1)">x</a>', /javascript:/i],
+    ['a style attribute', '<span style="position:fixed;inset:0">x</span>', /style=/i],
+    // (GitHub's safe subset keeps <input> only as a disabled task-list checkbox.)
+    ['a form', '<form action="https://evil.example"><input name="q"></form>', /<form|action=|type="text"/i],
+])('strips %s from chat content', (_name, source, forbidden) => {
+    expect(renderMarkdown(source)).not.toMatch(forbidden);
+});

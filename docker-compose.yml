@@ -22,10 +22,12 @@ services:
       - "3030:3000"
     environment:
       NODE_ENV: production
-      # Self-host: the relay is trusted and is meant to reach a local/LAN model
-      # server (Ollama/vLLM), so don't block private/local endpoints.
-      ALLOW_PRIVATE_OLLAMA_URLS: "true"
-      ALLOW_PRIVATE_API_URLS: "true"
+      # Model servers the relay may call (see .env.example). Default: Ollama on
+      # this host. Add LAN servers here, comma-separated.
+      OLLAMA_URLS: ${OLLAMA_URLS:-http://host.docker.internal:11434}
+      VLLM_URLS: ${VLLM_URLS:-}
+      # Set when a reverse proxy sits in front (e.g. 1), so rate limits see real IPs.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       # Provider API keys (server-side only, MOD-1). Put values in a `.env` next
       # to this file or export them; empty values are ignored by the relay.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

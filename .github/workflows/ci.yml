@@ -31,6 +31,11 @@ jobs:
       - name: Install app dependencies
         run: npm ci
 
+      # Before the tests: the relay security tests run the real relay (Express).
+      - name: Install relay dependencies
+        working-directory: server
+        run: npm ci --omit=dev
+
       - name: Lint
         run: npm run lint
 
@@ -39,10 +44,6 @@ jobs:
 
       - name: Build
         run: npm run build
-
-      - name: Install relay dependencies
-        working-directory: server
-        run: npm ci --omit=dev
 
       - name: Relay loads
         working-directory: server

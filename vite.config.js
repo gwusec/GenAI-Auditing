@@ -26,9 +26,24 @@ export default defineConfig(({ mode }) => {
     NODE_ENV: mode === 'production' ? 'production' : 'development',
   };
 
+  // Writes build/trails-build.json with the (public) Supabase URL + anon key the
+  // bundle was built with. The relay reads it at start-up so a Supabase build
+  // always gets the relay's sign-in checks and a matching CSP entry, even if the
+  // operator doesn't repeat these values as runtime env vars (server/config.js).
+  const trailsBuildInfo = {
+    name: 'trails-build-info',
+    apply: 'build',
+    generateBundle() {
+      const url = reactAppEnv.REACT_APP_SUPABASE_URL || '';
+      const key = reactAppEnv.REACT_APP_SUPABASE_ANON_KEY || '';
+      const info = url && key ? { supabaseUrl: url, supabaseAnonKey: key } : {};
+      this.emitFile({ type: 'asset', fileName: 'trails-build.json', source: `${JSON.stringify(info, null, 2)}\n` });
+    },
+  };
+
   return {
     // include: also transform JSX that lives in `.js` files (CRA allowed this).
-    plugins: [react({ include: /\.(jsx?|tsx?)$/ })],
+    plugins: [react({ include: /\.(jsx?|tsx?)$/ }), trailsBuildInfo],
 
     // CRA allowed JSX inside `.js` files. Vite's internal esbuild passes (e.g.
     // `vite:define`) default `.js` to plain JS and would error on that JSX, so

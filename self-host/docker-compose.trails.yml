@@ -28,11 +28,18 @@ services:
       - "3000:3000"
     environment:
       NODE_ENV: production
-      # CORS allowlist for the relay; set to your public app origin in production
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-*}
-      # security defaults (see .env.example at repo root for the full list)
-      ALLOW_PRIVATE_OLLAMA_URLS: ${ALLOW_PRIVATE_OLLAMA_URLS:-false}
-      ALLOW_PRIVATE_API_URLS: ${ALLOW_PRIVATE_API_URLS:-false}
+      # CORS allowlist for the relay. Blank = same-origin only (the app this
+      # container serves), which is what a single-container deploy needs.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      # Model servers the relay may call (see .env.example at the repo root).
+      OLLAMA_URLS: ${OLLAMA_URLS:-http://host.docker.internal:11434}
+      VLLM_URLS: ${VLLM_URLS:-}
+      # Set when a reverse proxy sits in front (e.g. 1), so rate limits see real IPs.
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # Sign-in checks are on automatically for this Supabase build. SUPABASE_URL is
+      # only needed when the relay must reach Supabase at a different address than
+      # browsers do (see .env.selfhost.example).
+      SUPABASE_URL: ${SUPABASE_URL:-}
       # Provider API keys (server-side only, MOD-1): set in self-host/.env.
       # Never put keys in study configs — the relay reads them from here.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

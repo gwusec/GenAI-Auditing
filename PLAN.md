@@ -536,6 +536,12 @@ the mapping is at the end.
 - Sanitize chat Markdown (`rehype-sanitize`, allow only `trails-audit-mark`) and questionnaire
   HTML (DOMPurify).
 - *Done when:* none of the audit's relay or XSS repros work.
+- *As built (2026-11-16):* **D6 — server allowlist** chosen over typed addresses: Ollama/vLLM
+  servers come from `OLLAMA_URLS` / `VLLM_URLS` (no DNS checks needed, since no request
+  address is ever called). Relay split into `server/{config,app,providers,auth,security}.js`;
+  `server/__tests__/relaySecurity.test.js` replays each audit attack. The seven endpoints were
+  cut to five plus `/api/relay-config` (the two unused, vulnerable ones removed); merging the
+  remaining setup endpoints into one `/api/models` moves to **C4**, with the editor merge.
 
 **C2 — Remove the old standalone app.**
 - Delete `AuditForm`, `SurveyMaker`, `SurveyConfiguration.js`, `surveyQuestions.json`, legacy

@@ -24,6 +24,8 @@ import {
   availableProviders, commercialConnectorsEnabled,
 } from '../tools/studyConfig';
 import OllamaConnectorPanel from './OllamaConnectorPanel';
+import ServerPicker from './ServerPicker';
+import { relayFetch, useRelayConfig } from '../tools/relayClient';
 import WebLLMConnectorPanel from './WebLLMConnectorPanel';
 
 const MODE_LABELS = {
@@ -75,6 +77,9 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
 
   const model = draft.models[0];
   const meta = PROVIDER_META[model.provider] || {};
+  const { relayConfig, error: relayError, loading: relayLoading } = useRelayConfig();
+  const keyMissingOnRelay = Boolean(meta.needsKey && relayConfig && relayConfig.providers
+    && relayConfig.providers[model.provider] && !relayConfig.providers[model.provider].keyConfigured);
 
   // Which providers the "Where is the model hosted?" picker offers. The public
   // build shows only local / in-browser providers (Ollama + WebLLM); a self-hosted
@@ -98,10 +103,7 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
     if ((PROVIDER_META[m?.provider] || {}).inBrowser) { setModelOptions([]); return; }
     setLoadingModels(true);
     try {
-      const resp = await fetch('/api/list-models', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ relay: modelToRelay(m) }),
-      });
+      const resp = await relayFetch('/api/list-models', { method: 'POST', body: { relay: modelToRelay(m) } });
       const data = await resp.json();
       setModelOptions(Array.isArray(data.models) ? data.models : []);
     } catch (_) {
@@ -120,10 +122,7 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
   const runTest = async () => {
     setTesting(true); setTestResult(null);
     try {
-      const resp = await fetch('/api/test-model', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ relay: modelToRelay(draft.models[0]) }),
-      });
+      const resp = await relayFetch('/api/test-model', { method: 'POST', body: { relay: modelToRelay(draft.models[0]) } });
       setTestResult(await resp.json());
     } catch (e) {
       setTestResult({ ok: false, message: `Couldn't run the test: ${e.message}` });
@@ -170,8 +169,11 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
         )}
 
         {meta.needsKey && (
-          <Alert variant="info">
+          <Alert variant={keyMissingOnRelay ? 'warning' : 'info'}>
             <AlertDescription>
+              {keyMissingOnRelay
+                ? <>This deployment&apos;s relay has <b>no {meta.label} API key</b> yet, so chats will fail. </>
+                : null}
               {meta.label} needs an API key, which is configured <b>on the server</b> by
               whoever runs this deployment — set <code>{meta.keyEnv}</code> in the relay
               environment and restart. Keys are never stored with the study and never
@@ -186,7 +188,6 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
           <OllamaConnectorPanel
             baseUrl={model.baseUrl}
             modelId={model.modelId}
-            defaultBaseUrl={meta.defaultBaseUrl}
             onChange={setModel}
           />
         ) : model.provider === 'webllm' ? (
@@ -195,13 +196,18 @@ export default function StudyConfigForm({ config, onSave = () => {}, busy = fals
         ) : (
           <>
             {meta.needsBaseUrl && (
-              <div>
-                <Label className="mb-1.5 block">Server address</Label>
-                <Input value={model.baseUrl || ''}
-                  onChange={(e) => setModel({ baseUrl: e.target.value })}
-                  placeholder={meta.defaultBaseUrl || 'http://host:port'} />
-                <p className="mt-1.5 text-xs text-muted-foreground">Your vLLM (OpenAI-compatible) endpoint, e.g. http://host:8000/v1</p>
-              </div>
+              <ServerPicker
+                id="vllm-base-url"
+                label="vLLM server"
+                kind="vLLM"
+                envVar="VLLM_URLS"
+                value={model.baseUrl}
+                servers={relayConfig && relayConfig.vllmServers}
+                loading={relayLoading}
+                error={relayError}
+                onChange={(url) => setModel({ baseUrl: url })}
+                help="The OpenAI-compatible vLLM servers this deployment's relay is allowed to use."
+              />
             )}
 
             {/* Model picker */}

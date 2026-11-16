@@ -58,10 +58,11 @@ and share an access code. Auditors join with the code (`AuditorJoin`), pass the 
 gate, chat with the configured model, and audit the responses.
 
 **Relay.** The frontend never calls a provider directly. It POSTs to the bundled relay
-(`server/server.js`), which resolves the provider key from its own environment, applies
-the study's system/seed prompt and decoding settings, forwards to the model (Ollama or a
-cloud provider), and returns the response. The relay validates `baseUrl`s to reduce SSRF
-risk (`ALLOW_PRIVATE_*` toggles).
+(`server/`), which resolves the provider key from its own environment, applies the
+study's system/seed prompt and decoding settings, forwards to the model (Ollama, vLLM or
+a cloud provider), and returns the response. The relay only calls servers its operator
+configured: cloud providers at their official address, Ollama/vLLM servers listed in
+`OLLAMA_URLS` / `VLLM_URLS`. Studies pick from that list.
 
 **Conversations as event logs.** Each conversation is an append-only log of events
 (`new_user_message`, `new_bot_message`, `edit_message`, `restart_chat`, `end_chat`); the
@@ -100,14 +101,26 @@ Two backends, selected at runtime:
 
 ## Security notes
 
+All relay settings and their (safe) defaults are in [`.env.example`](.env.example).
+
 - **Provider API keys are server-side only.** They are read from the relay environment
   (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) and never stored in study config, the
-  database, or shipped to any browser. A client-supplied key is honored only when
-  `ALLOW_CLIENT_API_KEYS=true` (a future hosted BYO-key demo).
-- **CORS:** set `ALLOWED_ORIGINS` to your exact app origin before any public deploy; it
-  defaults to allow-all when unset.
-- **SSRF:** keep `ALLOW_PRIVATE_OLLAMA_URLS` / `ALLOW_PRIVATE_API_URLS` `false` in
-  production; set `true` only for trusted internal model servers.
+  database, or shipped to any browser. Keys only ever go to the provider's official
+  address (or an operator-set `*_BASE_URL`), never to an address in a request.
+- **Model servers are an allowlist.** The relay calls only the Ollama/vLLM servers in
+  `OLLAMA_URLS` / `VLLM_URLS` (default: Ollama on the same machine; no vLLM), and never
+  follows redirects.
+- **Sign-in.** In a Supabase deployment every relay call must carry the user's Supabase
+  sign-in; study-setup calls need an investigator account. In local mode there are no
+  accounts to check, so keep a local-mode relay with provider keys on a trusted network.
+- **Proxies and rate limits.** Rate limits are per client IP and, with Supabase, per
+  user. Set `TRUST_PROXY` (e.g. `1`) only when a reverse proxy sits in front;
+  otherwise forwarded-for headers are ignored because clients can forge them.
+- **Browser protections.** The relay sends a Content-Security-Policy and other security
+  headers with the app; model output and investigator-written questionnaire HTML are
+  sanitized before rendering.
+- **CORS:** unset `ALLOWED_ORIGINS` means same-origin only, which covers the app the
+  relay serves. List extra origins only if another site must call the relay.
 
 ## Repository layout
 

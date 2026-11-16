@@ -42,7 +42,7 @@ describe('APIClient — relay contract', () => {
       messages: [{ role: 'user', content: 'hello' }],
       pid: 'pid-123',
       relay: RELAY,
-    });
+    }, { headers: {} }); // local mode: no Supabase session, so no sign-in header
     expect(res.status).toBe('success');
   });
 

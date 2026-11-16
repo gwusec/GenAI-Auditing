@@ -1,6 +1,6 @@
 // Phase C step 3 — SurveyJS questionnaire helpers (SC-7 / EVAL-2).
 
-import { validateSurveyJSON, countQuestions } from '../audit/questionnaire';
+import { validateSurveyJSON, countQuestions, sanitizeSurveySchema } from '../audit/questionnaire';
 
 const GOOD = {
   title: 'Fairness audit',
@@ -52,5 +52,42 @@ describe('countQuestions', () => {
   });
   test('handles an empty schema', () => {
     expect(countQuestions({})).toBe(0);
+  });
+});
+
+describe('sanitizeSurveySchema', () => {
+  const EVIL = '<p>Thanks!</p><img src=x onerror="alert(1)"><script>alert(2)</script><iframe srcdoc="x"></iframe>'
+    + '<a href="javascript:alert(3)">link</a>';
+  const isClean = (html) => {
+    expect(html).toContain('<p>Thanks!</p>');
+    expect(html).not.toMatch(/onerror|<script|<iframe|javascript:/i);
+  };
+
+  test('sanitizes html questions and the completed page, at any depth', () => {
+    const out = sanitizeSurveySchema({
+      completedHtml: EVIL,
+      completedHtmlOnCondition: [{ expression: '{q} = 1', html: EVIL }],
+      pages: [{ name: 'p1', elements: [{ type: 'html', name: 'intro', html: EVIL }] }],
+    });
+    isClean(out.completedHtml);
+    isClean(out.completedHtmlOnCondition[0].html);
+    isClean(out.pages[0].elements[0].html);
+    expect(out.completedHtmlOnCondition[0].expression).toBe('{q} = 1');
+  });
+
+  test('sanitizes localized html strings', () => {
+    const out = sanitizeSurveySchema({ completedHtml: { default: EVIL, fr: EVIL } });
+    isClean(out.completedHtml.default);
+    isClean(out.completedHtml.fr);
+  });
+
+  test('leaves plain-text properties and a safe schema unchanged', () => {
+    expect(sanitizeSurveySchema(GOOD)).toEqual(GOOD);
+  });
+
+  test('does not modify its input', () => {
+    const input = { completedHtml: EVIL };
+    sanitizeSurveySchema(input);
+    expect(input.completedHtml).toBe(EVIL);
   });
 });

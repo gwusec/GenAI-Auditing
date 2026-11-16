@@ -24,6 +24,8 @@ import {
   Close as CloseIcon,
 } from '../components/ui/icons';
 import { streamPost } from '../tools/streamSSE';
+import { relayFetch, useRelayConfig } from '../tools/relayClient';
+import ServerPicker from './ServerPicker';
 
 function fmtBytes(n) {
   if (!Number.isFinite(n) || n <= 0) return null;
@@ -41,9 +43,11 @@ function modelMeta(m) {
 // A few popular models the investigator can pull with one click if their library is empty.
 const SUGGESTED_PULLS = ['llama3.1', 'llama3.2', 'qwen2.5', 'gemma2', 'phi3.5', 'mistral'];
 
-export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, defaultBaseUrl }) {
+export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
   const setBaseUrl = (v) => onChange({ baseUrl: v });
   const setModelId = (v) => onChange({ modelId: v });
+  const { relayConfig, error: relayError, loading: relayLoading } = useRelayConfig();
+  const pullAllowed = !relayConfig || relayConfig.allowOllamaPull !== false;
 
   const [status, setStatus] = useState('idle'); // idle | checking | ok | error
   const [statusMsg, setStatusMsg] = useState('');
@@ -52,12 +56,15 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, defau
   const refresh = useCallback(async (url) => {
     const target = (url ?? baseUrl ?? '').trim();
     if (!target) { setStatus('idle'); setModels([]); setStatusMsg(''); return; }
+    // A server the relay doesn't allow is already flagged by ServerPicker; don't
+    // ask the relay about it (it would only repeat that message).
+    const allowed = relayConfig && relayConfig.ollamaServers;
+    if (allowed && !allowed.includes(target.replace(/\/+$/, ''))) {
+      setStatus('idle'); setModels([]); setStatusMsg(''); return;
+    }
     setStatus('checking'); setStatusMsg('');
     try {
-      const resp = await fetch('/api/ollama/models', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ baseUrl: target }),
-      });
+      const resp = await relayFetch('/api/ollama/models', { method: 'POST', body: { baseUrl: target } });
       const data = await resp.json();
       if (data.ok) {
         setModels(Array.isArray(data.models) ? data.models : []);
@@ -69,7 +76,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, defau
     } catch (e) {
       setModels([]); setStatus('error'); setStatusMsg(e.message || 'Could not reach Ollama.');
     }
-  }, [baseUrl]);
+  }, [baseUrl, relayConfig]);
 
   // Auto-check when the panel mounts / the server address settles (debounced).
   const debounceRef = useRef(null);
@@ -135,31 +142,28 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, defau
 
   return (
     <Stack spacing={2}>
-      {/* Server address + status */}
-      <div>
-        <Label htmlFor="ollama-base-url">Ollama server address</Label>
-        <div className="relative mt-1.5">
-          <Input
-            id="ollama-base-url"
-            value={baseUrl || ''}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder={defaultBaseUrl || 'http://host.docker.internal:11434'}
-            className="pr-10"
-          />
-          <div className="absolute right-1 top-1/2 -translate-y-1/2">
-            <Tooltip title="Re-check connection & reload models">
-              <span>
-                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => refresh(baseUrl)} disabled={status === 'checking'}>
-                  <RefreshIcon />
-                </Button>
-              </span>
-            </Tooltip>
-          </div>
-        </div>
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          Where Ollama is running. The default reaches Ollama on the machine hosting this app.
-        </p>
-      </div>
+      {/* Server (from the relay's allowlist) + status */}
+      <ServerPicker
+        id="ollama-base-url"
+        label="Ollama server"
+        kind="Ollama"
+        envVar="OLLAMA_URLS"
+        value={baseUrl}
+        servers={relayConfig && relayConfig.ollamaServers}
+        loading={relayLoading}
+        error={relayError}
+        onChange={setBaseUrl}
+        help="The Ollama servers this deployment's relay is allowed to use."
+        adornment={(
+          <Tooltip title="Re-check connection & reload models">
+            <span>
+              <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => refresh(baseUrl)} disabled={status === 'checking'}>
+                <RefreshIcon />
+              </Button>
+            </span>
+          </Tooltip>
+        )}
+      />
       <div className="-mt-2">{statusChip}</div>
       {status === 'error' && statusMsg && <Alert variant="warning">{statusMsg}</Alert>}
 
@@ -192,7 +196,8 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, defau
         </Typography>
       )}
 
-      {/* Pull a new model */}
+      {/* Pull a new model (unless the relay's operator turned downloads off) */}
+      {pullAllowed && (
       <div className="rounded-md border border-dashed p-4">
         <Typography variant="subtitle2" className="mb-1">Add a model</Typography>
         <Typography variant="caption" color="text.secondary">
@@ -259,6 +264,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, defau
           </Alert>
         )}
       </div>
+      )}
     </Stack>
   );
 }

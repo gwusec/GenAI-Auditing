@@ -10,12 +10,15 @@ const DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant.';
 // relay used to hardcode 0.7 / 2000 and ignore these, so a study's decoding
 // settings had no effect on the model. Each provider body maps these fields to
 // its own parameter names (temperature/top_p/max_tokens, generationConfig, etc.).
-function resolveDecoding(relay) {
+// Out-of-range values fall back to the defaults; maxTokens is also capped
+// (`maxTokensCap`, set by the operator) so a request can't ask for an unbounded,
+// expensive completion.
+function resolveDecoding(relay, { maxTokensCap = 8192 } = {}) {
   const d = (relay && typeof relay.decoding === 'object' && relay.decoding) || {};
-  const temperature = (typeof d.temperature === 'number' && d.temperature >= 0) ? d.temperature : 0.7;
+  const temperature = (typeof d.temperature === 'number' && d.temperature >= 0 && d.temperature <= 2) ? d.temperature : 0.7;
   const topP = (typeof d.topP === 'number' && d.topP > 0 && d.topP <= 1) ? d.topP : undefined;
-  const maxTokens = (Number.isInteger(d.maxTokens) && d.maxTokens > 0) ? d.maxTokens : 2000;
-  return { temperature, topP, maxTokens };
+  const requested = (Number.isInteger(d.maxTokens) && d.maxTokens > 0) ? d.maxTokens : 2000;
+  return { temperature, topP, maxTokens: Math.min(requested, maxTokensCap) };
 }
 
 // Ensure the outgoing messages carry a system message. Priority: an inline
@@ -32,7 +35,7 @@ function ensureSystemMessage(messages, relaySystemPrompt) {
 }
 
 // A rolling-window request counter with a ceiling, keyed by an arbitrary id
-// (e.g. an auditor pid). Used as a SERVER-SIDE backstop to the client-side
+// (a client IP, or a signed-in user id). Used as a SERVER-SIDE backstop to the client-side
 // conversation/time limits (MOD-4/MOD-7): even a tampered client can't exceed the
 // ceiling. Pure + in-memory; self-cleans stale buckets via sweep(). The clock is
 // injectable so window behavior is deterministic to unit-test.

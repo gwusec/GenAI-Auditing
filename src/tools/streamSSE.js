@@ -4,14 +4,10 @@
 // stream. Calls `onEvent` for every decoded event; pass an AbortSignal to cancel.
 
 import { parseSSEEvents } from './APIClient';
+import { relayFetch } from './relayClient';
 
 export async function streamPost(url, body, { onEvent, signal } = {}) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
-    signal,
-  });
+  const res = await relayFetch(url, { method: 'POST', body: body || {}, signal });
   if (!res.ok || !res.body) {
     let msg = `Request failed (${res.status})`;
     try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (_) { /* keep default */ }

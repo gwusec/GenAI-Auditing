@@ -43,8 +43,8 @@ ENV NODE_ENV=production \
     PORT=3000
 COPY --from=build /app/build ./build
 COPY server/package.json server/package-lock.json ./
-COPY server/server.js ./server.js
-COPY server/relayHelpers.js ./relayHelpers.js
+# All relay modules (server.js, app.js, config.js, providers.js, auth.js, ...).
+COPY server/*.js ./
 RUN npm ci --omit=dev
 EXPOSE 3000
 CMD ["node", "server.js"]

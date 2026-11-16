@@ -7,6 +7,7 @@ import React, { useMemo, useEffect } from 'react';
 import { Model } from 'survey-core';
 import { Survey } from 'survey-react-ui';
 import 'survey-core/survey-core.min.css';
+import { sanitizeSurveySchema } from '../../tools/audit/questionnaire';
 
 // Bridge our design tokens onto SurveyJS's CSS custom properties so the questionnaire
 // inherits the accent, surfaces, typography, and light/dark mode instead of rendering
@@ -48,7 +49,8 @@ export default function Questionnaire({
   onChange = () => {},
 }) {
   const survey = useMemo(() => {
-    const model = new Model(schema || {});
+    // Investigator-authored HTML reaches every auditor's browser: sanitize first.
+    const model = new Model(sanitizeSurveySchema(schema || {}));
     if (data) model.data = data;
     return model;
   }, [schema]); // eslint-disable-line react-hooks/exhaustive-deps
