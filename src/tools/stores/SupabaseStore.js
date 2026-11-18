@@ -4,7 +4,11 @@
 // scope filters below narrow it to one study / user.
 
 import { Conversation } from '../models';
-import { BaseConversationStore } from './ConversationStore';
+import { BaseConversationStore, ConversationClosedError, isConversationClosedError } from './ConversationStore';
+
+// The database refuses changes to an ended chat (migration 0006); surface that
+// as the same error the local stores throw.
+const closedOr = (error) => (isConversationClosedError(error) ? new ConversationClosedError() : error);
 
 const NEEDS_SETUP =
   'SupabaseStore has no Supabase client. Run with REACT_APP_BACKEND=supabase and set ' +
@@ -24,13 +28,14 @@ function rowToConversation(row) {
   c.state = row.state;
   // Provenance columns (0003, PRD §9 D9) → in-app provenance/controlContext,
   // so seed_prompt context building survives a reload against Supabase.
-  c.provenance = row.control_mode
+  c.provenance = row.control_mode || row.config_hash
     ? {
-        controlMode: row.control_mode,
+        controlMode: row.control_mode ?? null,
         seedOrFirstTurnText: row.seed_or_first_turn_text ?? null,
         modelConfigId: row.model_config_id ?? null,
         modelConfigVersion: row.model_config_version ?? null,
         configVersion: row.config_version ?? null,
+        configHash: row.config_hash ?? null,
       }
     : null;
   c.controlContext = row.control_mode === 'seed_prompt'
@@ -56,6 +61,7 @@ function toRow(conv) {
     model_config_id: p ? p.modelConfigId ?? null : null,
     model_config_version: p ? p.modelConfigVersion ?? null : null,
     config_version: p ? p.configVersion ?? null : null,
+    config_hash: p ? p.configHash ?? null : null, // 0006
   };
 }
 
@@ -101,30 +107,39 @@ export class SupabaseStore extends BaseConversationStore {
     return (data || []).map(rowToConversation);
   }
 
+  // Row-level security (0006) lets an auditor update only their own open chat;
+  // anything else updates no row.
   async updateConversation(id, updatedData) {
     const row = toRow(updatedData);
     delete row.id;
     const { data, error } = await this._c()
-      .from('conversations').update(row).eq('id', id).select().single();
+      .from('conversations').update(row).eq('id', id).select().maybeSingle();
     if (error) throw error;
+    if (!data) throw new ConversationClosedError();
     return rowToConversation(data);
   }
 
-  // Atomically append ONE chat event (and optionally set state) via the
-  // append_chat_event RPC (0004), so two tabs / a retry can't clobber each
-  // other's events.
+  // Append ONE chat event (and optionally end the chat) via the
+  // append_chat_event RPC, so two tabs / a retry can't clobber each other's
+  // events. The database refuses it once the chat has ended (0006).
   async appendChatEvent(id, event, state = null) {
     const { error } = await this._c().rpc('append_chat_event', {
       p_conversation_id: id,
       p_event: event,
       p_state: state ?? null,
     });
-    if (error) throw error;
+    if (error) throw closedOr(error);
   }
 
-  async deleteConversation(id) {
-    const { error } = await this._c().from('conversations').delete().eq('id', id);
+  // Audit answers + complete in one statement (complete_conversation, 0006).
+  async completeConversation(id, { audit = {}, endTimestamp = null } = {}) {
+    const { data, error } = await this._c().rpc('complete_conversation', {
+      p_conversation_id: id,
+      p_audit: audit,
+      p_end_timestamp: endTimestamp,
+    });
     if (error) throw error;
+    return rowToConversation(Array.isArray(data) ? data[0] : data);
   }
 
   async addConversation(conversation) {
@@ -132,14 +147,6 @@ export class SupabaseStore extends BaseConversationStore {
       .from('conversations').insert(toRow(conversation)).select().single();
     if (error) throw error;
     return rowToConversation(data);
-  }
-
-  async deleteConversations(scope = {}) {
-    if (scope.studyId === undefined && scope.sessionId === undefined && scope.userId === undefined) {
-      throw new Error('deleteConversations needs a scope (refusing to delete everything visible).');
-    }
-    const { error } = await scoped(this._c().from('conversations').delete(), scope);
-    if (error) throw error;
   }
 }
 

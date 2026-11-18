@@ -11,6 +11,7 @@ import {
   assertValidStudyConfig,
   PROVIDER_META,
 } from './schema';
+import { studyConfigHash } from './configHash';
 
 /**
  * Map a study's model config to the relay wire contract (`server/server.js`):
@@ -74,7 +75,8 @@ export function effectiveSystemPrompt(model, conversationControl) {
  *   - conversationControl: drives seeding at conversation start (SC-2 / D2)
  *   - evaluation: which surfaces render (components hardened in Phase C)
  *   - consent / launchCapture: carried through for the session
- *   - configVersion: provenance stamp (D9)
+ *   - configVersion: provenance stamp (D9): the config schema version
+ *   - configHash: a fingerprint of this exact config (changes with every edit)
  *
  * `strict` (default true) asserts the completed config is valid — the guarantee
  * for a real auditor session. Pass `strict: false` for an investigator *previewing*
@@ -158,8 +160,9 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
       redirectUrl: (cfg.completion?.redirectUrl || '').trim() || null,
     },
 
-    // --- provenance (D9): tie collected data to the exact config version in force ---
+    // --- provenance (D9): tie collected data to the exact config in force ---
     configVersion: cfg.schemaVersion,
+    configHash: studyConfigHash(cfg),
   };
 }
 

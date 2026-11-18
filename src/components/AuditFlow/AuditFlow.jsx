@@ -4,14 +4,13 @@
 // highlighter and the SurveyJS questionnaire, and captures responses + hardened
 // highlights.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Box, Typography, Divider } from '../ui/layout';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Close } from '../ui/icons';
 import { useSession } from '../../session/SessionContext';
-import { STATE } from '../../tools/models';
 import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
 import { migrateLegacyHighlight } from '../../tools/audit/spanHighlights';
 import Questionnaire from '../Questionnaire/Questionnaire';
@@ -28,23 +27,30 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   const [stepIndex, setStepIndex] = useState(0);
   const [highlights, setHighlights] = useState([]); // legacy shape for ChatHistory rendering
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+  // The questionnaire's answers, kept so a failed save can be retried (SurveyJS
+  // has already shown its "completed" page by then).
+  const lastResponses = useRef(null);
 
   const step = plan[stepIndex];
 
 
   const finish = async (questionnaireResponses = null) => {
     if (submitting) return;
+    lastResponses.current = questionnaireResponses;
     setSubmitting(true);
+    setSubmitError(null);
     setLoading(true);
     try {
       const auditData = {};
       if (questionnaireResponses) auditData.questionnaire = questionnaireResponses;
       if (highlights.length) auditData.highlights = highlights.map(migrateLegacyHighlight);
-      await conversationHandler.updateConversationState(conversationId, STATE.COMPLETE);
-      await conversationHandler.addAuditResponse(conversationId, auditData);
+      // Answers + complete in one write; resubmitting after an error is safe.
+      await conversationHandler.completeAudit(conversationId, auditData);
       onAuditComplete();
     } catch (e) {
       console.error('Audit submit failed:', e);
+      setSubmitError("Your answers couldn't be saved. Check your connection and try again.");
     } finally {
       setSubmitting(false);
       setLoading(false);
@@ -71,6 +77,15 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
     </Box>
   );
 
+  const submitErrorBanner = submitError ? (
+    <Alert variant="destructive" className="mb-4 flex items-center justify-between gap-3 text-left">
+      <span>{submitError}</span>
+      <Button size="sm" variant="outline" onClick={() => finish(lastResponses.current)} disabled={submitting}>
+        Try again
+      </Button>
+    </Alert>
+  ) : null;
+
   const stepNumber = stepIndex + 1;
   const totalSteps = plan.length;
 
@@ -80,6 +95,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
     return (
       <Box className="flex flex-col h-full w-full">
         <Box className="px-6 pt-4">
+          {submitErrorBanner}
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
           <Typography variant="h6">Highlight anything problematic</Typography>
           <Typography variant="body2" color="text.secondary">
@@ -130,6 +146,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
       <Box className="flex h-full w-full">
         <Transcript />
         <Box className="flex-1 p-6 overflow-y-auto max-h-screen">
+          {submitErrorBanner}
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
           <Typography variant="h6" gutterBottom>Please answer a few questions about this conversation</Typography>
           <Divider className="mb-4" />
@@ -144,7 +161,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   // Plan exhausted / empty — completing.
   return (
     <Box className="p-8 text-center">
-      <Typography variant="body1">Finishing…</Typography>
+      {submitErrorBanner || <Typography variant="body1">Finishing…</Typography>}
     </Box>
   );
 }

@@ -76,7 +76,7 @@ export default defineConfig(({ mode }) => {
     test: {
       globals: true,
       environment: 'jsdom',
-      include: ['src/**/*.{test,spec}.{js,jsx}', 'server/**/*.{test,spec}.{js,jsx}'],
+      include: ['src/**/*.{test,spec}.{js,jsx}', 'server/**/*.{test,spec}.{js,jsx}', 'supabase/**/*.{test,spec}.{js,jsx}'],
       // Keep the suite hermetic: run against the mock/IndexedDB backends regardless
       // of a developer's .env (which may hold real Supabase creds for a live build),
       // so the "unconfigured" guardrail tests stay meaningful.

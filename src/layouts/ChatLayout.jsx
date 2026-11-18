@@ -3,9 +3,10 @@ import { Typography } from "../components/ui/layout";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { AppState } from "../appState";
 
+// The time-up dialog. Its button works even while a reply is still coming:
+// ending the chat stops the reply and keeps what arrived.
 function ChatLayout({
     isViewOnly = false,
-    isLoading,
     currentAppState,
     showTimerChatTimeUpDialog,
     handleCloseTimerChatTimeUpDialog,
@@ -33,7 +34,7 @@ function ChatLayout({
                             <Button
                                 tutorial-step="end-chat-start-reporting-button"
                                 onClick={handleCloseTimerChatTimeUpDialog}
-                                disabled={isLoading || currentAppState !== AppState.CHAT}
+                                disabled={currentAppState !== AppState.CHAT}
                                 className="mt-[15vh] mb-[1vh] flex h-[10vh] items-center justify-center rounded p-5"
                             >
                                 End Conversation & Start Reporting

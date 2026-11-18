@@ -4,7 +4,6 @@ import React from "react";
 function ChatPage(
     {
         isViewOnly = false,
-        isLoading,
         currentAppState,
         showTimerChatTimeUpDialog,
         handleCloseTimerChatTimeUpDialog
@@ -13,7 +12,6 @@ function ChatPage(
     return (
         <ChatLayout {...{
             isViewOnly,
-            isLoading,
             currentAppState,
             showTimerChatTimeUpDialog,
             handleCloseTimerChatTimeUpDialog,

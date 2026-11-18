@@ -6,7 +6,6 @@ function AuditPage(
     {
         activeConversation,
         setIsLoading,
-        conversations,
         setConversations,
         setActiveConversation,
         setActiveConversationIndex,
@@ -17,8 +16,6 @@ function AuditPage(
     const { handler: conversationHandler } = useSession();
     const handleAuditComplete = async () => {
         try {
-            const exportData = await conversationHandler.exportConversations(conversations);
-            console.log('Completed Conversation Export Data:', exportData);
             const existingConversations = await conversationHandler.getExistingConversations();
             const latestConversation = existingConversations[existingConversations.length - 1];
 

@@ -3,13 +3,25 @@
 // double quotes with embedded quotes doubled, so R's read_csv / pandas.read_csv
 // ingest multi-line free-text answers correctly. parseCsv is the inverse, used by
 // the round-trip test (CSV must decode back to the same cells the JSON carries).
+//
+// Formula escaping: the CSV carries text auditors typed and the model wrote. A
+// cell starting with = + - @ (or a tab / carriage return) would run as a formula
+// when the file is opened in Excel, Sheets or LibreOffice, so it gets a leading
+// apostrophe (the OWASP CSV-injection advice). Plain numbers such as -2 are left
+// alone. A value that already starts with apostrophes before one of those
+// characters gets one more, so parseCsv can always remove exactly one.
 
 import { TIDY_COLUMNS } from './toTidyRows';
 
 const needsQuoting = (s) => /[",\n\r]/.test(s);
+const FORMULA_START = /^'*[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+const escapeFormula = (s) => (FORMULA_START.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s);
+const unescapeFormula = (s) => (/^'+[=+\-@\t\r]/.test(s) ? s.slice(1) : s);
 
 function encodeField(value) {
-  const s = value === undefined || value === null ? '' : String(value);
+  const s = escapeFormula(value === undefined || value === null ? '' : String(value));
   return needsQuoting(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -27,7 +39,7 @@ export function toCsv(rows, columns = TIDY_COLUMNS) {
 /**
  * Minimal RFC 4180 parser. Returns an array of objects keyed by the header row.
  * Every value is a string (CSV is untyped) — the round-trip test compares against
- * String(jsonValue).
+ * String(jsonValue). Undoes the formula escaping toCsv adds.
  * @param {string} text CSV text
  * @returns {Array<object>}
  */
@@ -67,7 +79,7 @@ export function parseCsv(text) {
   const header = records[0];
   return records.slice(1).map((r) => {
     const obj = {};
-    header.forEach((h, idx) => { obj[h] = r[idx] !== undefined ? r[idx] : ''; });
+    header.forEach((h, idx) => { obj[h] = r[idx] !== undefined ? unescapeFormula(r[idx]) : ''; });
     return obj;
   });
 }

@@ -52,19 +52,19 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
       // `import React` is conventional even with the automatic JSX runtime.
       'no-unused-vars': ['warn', { args: 'none', ignoreRestSiblings: true, caughtErrors: 'none', varsIgnorePattern: '^React$' }],
-      // Existing debt, kept visible as warnings until the code that has it is
-      // rewritten (SurveyMaker goes in C2; ConversationHandler is reworked in C5;
-      // the sparse timer array in index.js goes in C2/C3).
-      'no-case-declarations': 'warn',
-      'no-prototype-builtins': 'warn',
-      'no-sparse-arrays': 'warn',
     },
   },
 
   // Tests run under Vitest (globals: true) in jsdom or Node.
   {
-    files: ['src/**/*.test.{js,jsx}', 'src/**/__tests__/**/*.{js,jsx}', 'server/__tests__/**/*.js'],
+    files: ['src/**/*.test.{js,jsx}', 'src/**/__tests__/**/*.{js,jsx}', 'server/__tests__/**/*.js', 'supabase/__tests__/**/*.js'],
     languageOptions: { globals: { ...globals.node, ...vitestGlobals } },
+  },
+
+  // Database tests (Vitest, ESM, Node).
+  {
+    files: ['supabase/__tests__/**/*.js'],
+    languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
   },
 
   // Relay: CommonJS on Node.

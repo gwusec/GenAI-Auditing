@@ -11,6 +11,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createApiClient } from './tools/APIClient';
 import { ChatEvent, CHAT_EVENT_TYPE, STATE, isAuditState } from './tools/models';
 import { createConversationHandler } from './tools/ConversationHandler';
+import { createReplayStore } from './tools/stores/MemoryStore';
 import { SessionProvider } from './session/SessionContext';
 import ChatBox from './components/ChatBox/ChatBox';
 import ErrorDialog from './components/ErrorDialog';
@@ -32,14 +33,12 @@ import CompletePage from "./pages/CompletePage";
 // A stable default: a fresh `{}` on every render would rebuild the timer system each time.
 const EMPTY_CONFIG = Object.freeze({});
 
-// A study with no configured timer yields NaN "time remaining" (empty duration
-// arrays → chatDurations[0] is undefined). Treat that as "no limit" rather than
-// showing the misleading "less than 1 minute" fallback (B3).
-const hasTimeLimit = (ms) => ms != null && !Number.isNaN(ms);
+// The timer reports null when no limit applies (B3).
+const hasTimeLimit = (ms) => Number.isFinite(ms);
 const formatTimeRemaining = (ms) => {
     const minutes = ms / 1000 / 60;
     if (minutes > 1) return `${Math.ceil(minutes)} minutes`;
-    if (ms / 1000 === 0) return 'no time';
+    if (ms <= 0) return 'no time';
     return 'less than 1 minute';
 };
 
@@ -56,12 +55,19 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
     const studyId = scopeProp.studyId ?? config?.studyId ?? null;
     const sessionId = scopeProp.sessionId ?? null;
     const scope = useMemo(() => ({ studyId, sessionId, userId: userId ?? null }), [studyId, sessionId, userId]);
+    // View-only replay shows exported conversations from memory, in this
+    // session's scope; the real store is never touched (it used to be cleared
+    // and refilled with the replayed data).
+    const sessionStore = useMemo(
+        () => (isViewOnly && viewOnlyData ? createReplayStore(viewOnlyData, scope) : store),
+        [isViewOnly, viewOnlyData, store, scope],
+    );
     const conversationHandler = useMemo(() => createConversationHandler({
-        store,
+        store: sessionStore,
         apiClient: createApiClient({ relayClient }),
         scope,
         config,
-    }), [store, relayClient, scope, config]);
+    }), [sessionStore, relayClient, scope, config]);
     useEffect(() => () => conversationHandler.destroy(), [conversationHandler]);
     const session = useMemo(() => ({ handler: conversationHandler, config, userId: userId ?? null, scope }),
         [conversationHandler, config, userId, scope]);
@@ -80,24 +86,26 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
     const principles = config?.guidance?.principles ?? DEFAULT_PRINCIPLES;
     const sidebarMessage = config?.guidance?.sidebarMessage ?? DEFAULT_SIDEBAR_MESSAGE;
 
+    // The timer's clock is saved per session (a new session starts a new clock);
+    // the older per-study key is read once so a session in progress keeps its time.
     const timerSystem = useMemo(() => {
-        const timerStorageKey = config?.studyId && userId
-            ? `chatTimerState:${config.studyId}:${userId}`
+        const legacyKey = studyId && userId ? `chatTimerState:${studyId}:${userId}` : null;
+        const timerStorageKey = studyId && userId
+            ? (sessionId ? `chatTimerState:${studyId}:${sessionId}:${userId}` : legacyKey)
             : 'chatTimerState';
-        return new ChatTimerSystem({ ...config, timerStorageKey });
-    }, [config, userId]);
+        return new ChatTimerSystem({ ...config, timerStorageKey, timerLegacyStorageKey: legacyKey });
+    }, [config, studyId, sessionId, userId]);
     // Stop a replaced or unmounted timer system's intervals.
     useEffect(() => () => timerSystem.cleanup(), [timerSystem]);
-    const [timerState, setTimerState] = useState({
-        percentageChatTimeRemaining: 100,
-        overallTimeRemaining: timerSystem.state.overallTimeRemaining,
-        currentChatTimeRemaining: timerSystem.state.currentChatTimeRemaining,
-    });
+    const [timerState, setTimerState] = useState(() => timerSystem.snapshot());
+    // Which conversation the clock is on, and whether the chat tutorial is open:
+    // with the screen and dialogs, they decide whether the clock runs (below).
+    const [timerChatIndex, setTimerChatIndex] = useState(() => timerSystem.state.currentChatIndex);
+    const [tutorialOpen, setTutorialOpen] = useState(false);
 
     useEffect(() => {
-        const handleTick = ({ percentageChatTimeRemaining, overallTimeRemaining, currentChatTimeRemaining }) => {
-            setTimerState({ percentageChatTimeRemaining, overallTimeRemaining, currentChatTimeRemaining });
-        };
+        const handleTick = (snapshot) => setTimerState(snapshot);
+        handleTick(timerSystem.snapshot());
         const handleWarning = () => {
             console.log("useTimer received warning event. Nothing happens here.");
         };
@@ -130,11 +138,11 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
             }
             await conversationHandler.setActiveConversation(newConversation.id);
             updateAppStateBasedOnConversation(newConversation.state);
-            if (!timerSystem.state.hasStarted) {
-                timerSystem.cleanup();
-                timerSystem.start();
-            }
-            timerSystem.startNewChat();
+            // The clock is on this conversation (its index in the session).
+            const index = conversations.length;
+            if (!timerSystem.state.hasStarted) timerSystem.start();
+            timerSystem.startNewChat(index);
+            setTimerChatIndex(index);
         } catch (error) {
             console.error("Error starting new conversation:", error);
             setError("Failed to start a new conversation. Please try again.");
@@ -151,16 +159,19 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
         const initializeApp = async () => {
             console.log("Initializing TRAILS-Chatbot...");
             try {
-                if (isViewOnly && viewOnlyData) {
-                    await conversationHandler.deleteAllConversations();
-                    await conversationHandler.importExportedConversations(viewOnlyData);
-                }
                 let existingConversations = await conversationHandler.getExistingConversations();
                 if (existingConversations.length === 0) {
                     await startNextConversation();
-                    timerSystem.pause();
                 } else {
                     const latest = existingConversations[existingConversations.length - 1];
+                    // A chat resumed without a saved clock (another browser, cleared
+                    // storage) gets one for the conversation it is on.
+                    if (!timerSystem.state.hasStarted && latest.state === STATE.CHAT) {
+                        const index = existingConversations.length - 1;
+                        timerSystem.start();
+                        timerSystem.startNewChat(index);
+                        setTimerChatIndex(index);
+                    }
                     await conversationHandler.setActiveConversation(latest.id);
                     setConversations(existingConversations);
                     setActiveConversation(latest);
@@ -228,27 +239,29 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
         }
     }, [currentAppState, activeConversation, onConversationComplete]);
 
-    const handleTutorialComplete = useCallback(() => {
-        if (currentAppState === AppState.CHAT) {
-            if (timerSystem.state.isPaused) {
-                timerSystem.resume();
-            }
-        }
-    }, [timerSystem, currentAppState]);
-
+    // The one place that decides whether the clock runs: only while the auditor
+    // is chatting, with no tutorial or dialog in the way.
+    const timerShouldRun = !isViewOnly && currentAppState === AppState.CHAT
+        && !tutorialOpen && !showTimerChatTimeUpDialog && !showAPIErrorDialog;
     useEffect(() => {
-        if (currentAppState === AppState.AUDIT || showTimerChatTimeUpDialog || showAPIErrorDialog) {
-            if (!timerSystem.state.isPaused) {
-                timerSystem.pause();
-            }
-        } else if (currentAppState === AppState.CHAT && timerSystem.state.isPaused) {
-            if (timerSystem.state.hasStarted && !showTimerChatTimeUpDialog && !showAPIErrorDialog) {
-                timerSystem.resume();
-            }
-        }
-    }, [currentAppState, timerSystem, showTimerChatTimeUpDialog, showAPIErrorDialog]);
+        if (timerShouldRun) timerSystem.resume();
+        else timerSystem.pause();
+    }, [timerShouldRun, timerSystem, timerChatIndex]);
+    const handleTutorialClosed = useCallback(() => setTutorialOpen(false), []);
+    const handleTutorialOpened = useCallback(() => setTutorialOpen(true), []);
 
+    // Ending can start from the sidebar button or the time-up dialog; only once.
+    const endingChat = useRef(false);
     const handleEndChat = async () => {
+        if (endingChat.current) return;
+        endingChat.current = true;
+        try {
+            await endChat();
+        } finally {
+            endingChat.current = false;
+        }
+    };
+    const endChat = async () => {
         let conversation = activeConversation;
         if (!conversation) {
             conversation = await conversationHandler.getActiveConversation();
@@ -328,7 +341,6 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
                 <ChatPage
                     {...{
                         isViewOnly,
-                        isLoading,
                         currentAppState,
                         showTimerChatTimeUpDialog,
                         handleCloseTimerChatTimeUpDialog
@@ -369,37 +381,19 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
                     </div>
                     {!isViewOnly && (
                         <div className="mt-auto rounded-xl border bg-card p-3.5">
-                            {timerSystem !== null && (
-                                <div tutorial-step="timer-time-limit">
-                                    {timerSystem.state.currentChatIndex <= 1 ? (
-                                        <>
-                                            <Typography variant="body1" className="mt-2">
-                                                {hasTimeLimit(timerState.currentChatTimeRemaining)
-                                                    ? `Time remaining: ${formatTimeRemaining(timerState.currentChatTimeRemaining)}`
-                                                    : 'No time limit'}
-                                            </Typography>
-                                            {hasTimeLimit(timerState.currentChatTimeRemaining) && (
-                                                <Tooltip title={`${Math.ceil(timerSystem.state.currentChatTimeRemaining / 1000 / 60)} minute(s) remaining`}>
-                                                    <Progress value={timerState.percentageChatTimeRemaining} className="mt-1 h-2" />
-                                                </Tooltip>
-                                            )}
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Typography variant="body1" className="mt-2">
-                                                {hasTimeLimit(timerState.overallTimeRemaining)
-                                                    ? `Time remaining: ${formatTimeRemaining(timerState.overallTimeRemaining)}`
-                                                    : 'No time limit'}
-                                            </Typography>
-                                            {hasTimeLimit(timerState.overallTimeRemaining) && (
-                                                <Tooltip title={`${Math.ceil(timerSystem.state.overallTimeRemaining / 1000 / 60)} minute(s) remaining`}>
-                                                    <Progress value={timerState.percentageChatTimeRemaining} className="mt-1 h-2" />
-                                                </Tooltip>
-                                            )}
-                                        </>
-                                    )}
-                                </div>
-                            )}
+                            {/* Whichever limit (this conversation's or the session's) runs out first. */}
+                            <div tutorial-step="timer-time-limit">
+                                <Typography variant="body1" className="mt-2">
+                                    {hasTimeLimit(timerState.remainingMs)
+                                        ? `Time remaining: ${formatTimeRemaining(timerState.remainingMs)}`
+                                        : 'No time limit'}
+                                </Typography>
+                                {hasTimeLimit(timerState.remainingMs) && (
+                                    <Tooltip title={`${Math.ceil(timerState.remainingMs / 1000 / 60)} minute(s) remaining`}>
+                                        <Progress value={timerState.percentRemaining} className="mt-1 h-2" />
+                                    </Tooltip>
+                                )}
+                            </div>
                             <Button
                                 tutorial-step="end-chat-start-reporting-button"
                                 className="mt-4 mb-1 w-full py-2.5 leading-snug"
@@ -426,27 +420,18 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
                     {activeConversation && currentAppState === AppState.CHAT && (
                         <ChatBox
                             conversation={activeConversation}
-                            isActive={activeConversation.state === STATE.CHAT}
+                            isActive={!isViewOnly && activeConversation.state === STATE.CHAT}
                             setLoading={setIsLoading}
                             principles={principles}
-                            onTutorialComplete={handleTutorialComplete}
-                            onTutorialStart={() => {
-                                if (!timerSystem.state.isPaused) {
-                                    timerSystem.pause();
-                                }
-                            }}
-                            onTutorialEnd={() => {
-                                if (timerSystem.state.isPaused) {
-                                    timerSystem.resume();
-                                }
-                            }}
+                            onTutorialComplete={handleTutorialClosed}
+                            onTutorialStart={handleTutorialOpened}
+                            onTutorialEnd={handleTutorialClosed}
                         />
                     )}
                     {currentAppState === AppState.AUDIT && (
                         <AuditPage {...{
                             activeConversation,
                             setIsLoading,
-                            conversations,
                             setConversations,
                             setActiveConversation,
                             setActiveConversationIndex,

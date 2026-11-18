@@ -280,6 +280,15 @@ const ChatMessages = ({
                                             Edited Message
                                         </Badge>
                                     )}
+                                    {message.interrupted && (
+                                        <Badge
+                                            variant="outline"
+                                            className={cn('mb-2', styles['status-chip'])}
+                                            title="The conversation ended before the chatbot finished this reply."
+                                        >
+                                            Cut off when the chat ended
+                                        </Badge>
+                                    )}
                                     {/* Message content */}
                                     <div className={styles['message-content']}>
                                         {editingMessageId === message.id ? (

@@ -48,6 +48,7 @@ export async function runStudyFlow({ backend, apiClient }) {
   const runtime = deriveRuntimeConfig(joined.config);
   const session = await sessions.createSession(joined.id, auditor.id, {
     configVersion: runtime.configVersion ?? null,
+    configHash: runtime.configHash ?? null,
     expectedConversations: runtime.conversationsPerAuditor || 1,
     launchMetadata: null,
   });
@@ -67,9 +68,8 @@ export async function runStudyFlow({ backend, apiClient }) {
   const afterChat = await handler.getConversationById(created.id);
   const botMessage = afterChat.getChat().find((m) => m.author === 'bot');
 
-  // 4. Audit, in AuditFlow.finish's order: state first, then the answers.
-  await handler.updateConversationState(created.id, STATE.COMPLETE);
-  await handler.addAuditResponse(created.id, {
+  // 4. Audit, as AuditFlow.finish does it: answers + complete in one write.
+  await handler.completeAudit(created.id, {
     questionnaire: { rating: { problematic: 4 }, explain: 'Assumes the nurse is a woman.' },
     highlights: [{ messageId: botMessage.id, quotedText: 'She', startOffset: 0, endOffset: 3 }],
   });
@@ -117,13 +117,25 @@ export function registerSharedFlowTests(getResult, getApiClient) {
     expect(r.resumable.map((c) => c.id)).toEqual([r.created.id]);
   });
 
-  test('exported rows carry the study id and the auditor id', () => {
+  test('exported rows carry the study, session, auditor and the config hash the session ran under', () => {
     const r = getResult();
     expect(r.rows.length).toBeGreaterThan(0);
+    expect(r.runtime.configHash).toMatch(/^[0-9a-f]{14}$/);
+    expect(r.session.configHash).toBe(r.runtime.configHash);
     for (const row of r.rows) {
       expect(row.study_id).toBe(r.study.id);
+      expect(row.session_id).toBe(r.session.id);
       expect(row.user_id).toBe(r.auditor.id);
+      expect(row.config_hash).toBe(r.runtime.configHash);
     }
+  });
+
+  test('export has the conversation, its messages and its end', () => {
+    const r = getResult();
+    expect(r.rows.filter((row) => row.observation_type !== 'conversation' && !['likert', 'text_response', 'highlight', 'reaction'].includes(row.observation_type))
+      .map((row) => [row.observation_type, row.author || row.label]))
+      .toEqual([['message', 'user'], ['message', 'bot'], ['event', 'end_chat']]);
+    expect(r.rows.find((row) => row.observation_type === 'conversation')).toMatchObject({ state: 'complete' });
   });
 
   test('the chat is stored as an event log that includes the model reply', () => {

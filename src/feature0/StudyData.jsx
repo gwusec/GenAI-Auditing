@@ -17,7 +17,7 @@ import {
 import { useBackend } from '../backend/TrailsContext';
 import { useFeature0 } from './Feature0Context';
 import { useNavigate } from '../router';
-import { buildStudyExport, toTidyRows, summarizeRows } from '../tools/export';
+import { buildStudyExport, toTidyRows, summarizeRows, isObservation } from '../tools/export';
 
 function download(filename, text, mime) {
   const blob = new Blob([text], { type: mime });
@@ -100,8 +100,9 @@ export default function StudyData({ studyId }) {
 
         <Typography variant="h5" className="mb-1 font-bold">{study.title}</Typography>
         <Typography variant="body2" color="text.secondary" className="mb-6">
-          Collected data — one CSV/JSON row per observation (reaction, highlight, or questionnaire answer),
-          each carrying the study-condition provenance.
+          Collected data — the CSV/JSON has a row per conversation, per message and chat event, and per
+          observation (reaction, highlight, or questionnaire answer), each carrying the study-condition provenance.
+          The config hash on each row tells data collected under different versions of the study config apart.
         </Typography>
 
         {error && (
@@ -203,7 +204,7 @@ export default function StudyData({ studyId }) {
                   </TableHeader>
                   <TableBody>
                     {conversations.map((c) => {
-                      const obs = rows.filter((r) => r.conversation_id === c.id).length;
+                      const obs = rows.filter((r) => r.conversation_id === c.id && isObservation(r)).length;
                       return (
                         <TableRow key={c.id}>
                           <TableCell className="font-mono text-xs">{String(c.id).slice(0, 8)}</TableCell>

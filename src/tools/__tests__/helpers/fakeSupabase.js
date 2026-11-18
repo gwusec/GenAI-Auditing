@@ -3,12 +3,15 @@
 // What it models: the tables from supabase/migrations (with their defaults,
 // NOT NULL / foreign-key / unique / check constraints), the auth calls the app
 // makes, the query-builder chains the services use, and the SQL RPCs
-// (redeem_access_code, append_chat_event, attach_conversation_to_session,
-// complete_session_conversation as of migrations 0003-0005).
+// (redeem_access_code, append_chat_event, complete_conversation,
+// attach_conversation_to_session, complete_session_conversation as of
+// migrations 0003-0006), plus one row-level rule from 0006: an update to a
+// conversation only reaches the caller's own open chat.
 //
-// What it does NOT model: row-level security. Policies need real Postgres; a
-// later phase can add database tests for them. Treat a pass here as "the app's
-// calls line up with the schema and RPCs", not "the data is isolated".
+// What it does NOT model: the rest of row-level security. The policies are
+// tested against real Postgres in supabase/__tests__/migrations.test.js. Treat a
+// pass here as "the app's calls line up with the schema and RPCs", not "the
+// data is isolated".
 
 import { v4 as uuid } from 'uuid';
 
@@ -161,7 +164,9 @@ export function createFakeSupabase() {
     }
 
     if (q.op === 'update') {
-      const targets = rows.filter(match);
+      // 0006: an auditor updates only their own conversation, while it's open.
+      const allowed = table === 'conversations' ? (r) => r.auditor_id === uid() && r.state === 'chat' : () => true;
+      const targets = rows.filter((r) => match(r) && allowed(r));
       for (const t of targets) {
         const next = { ...t, ...clone(q.payload) };
         if ('updated_at' in t) next.updated_at = now();
@@ -185,13 +190,7 @@ export function createFakeSupabase() {
     return shape(result.map((r) => embed(table, q.columns, r)), q.mode);
   }
 
-  // --- SQL helpers + RPCs (mirrors migrations 0001-0005) ---------------------
-  const isInvestigator = (studyId, userId) =>
-    tables.studies.some((s) => s.id === studyId && s.owner_id === userId)
-    || tables.study_members.some((m) => m.study_id === studyId && m.user_id === userId && m.role === 'investigator');
-  const isMember = (studyId, userId) =>
-    tables.study_members.some((m) => m.study_id === studyId && m.user_id === userId) || isInvestigator(studyId, userId);
-
+  // --- RPCs (mirror migrations 0003-0006) -----------------------------------
   const rpcs = {
     redeem_access_code({ p_code }) {
       if (!uid()) throw pgError('P0001', 'Not authenticated');
@@ -209,13 +208,32 @@ export function createFakeSupabase() {
     },
 
     append_chat_event({ p_conversation_id, p_event, p_state = null }) {
-      const conv = tables.conversations.find((c) => c.id === p_conversation_id);
-      if (!conv) throw pgError('P0001', `conversation ${p_conversation_id} not found`);
-      if (!isMember(conv.study_id, uid())) throw pgError('P0001', `not authorized to append to conversation ${p_conversation_id}`);
+      if (!uid()) throw pgError('P0001', 'Not authenticated');
+      if (p_state != null && !['chat', 'audit'].includes(p_state)) {
+        throw pgError('P0001', `append_chat_event can only keep the chat open or end it (got ${p_state})`);
+      }
+      const conv = tables.conversations.find((c) => c.id === p_conversation_id && c.auditor_id === uid());
+      if (!conv) throw pgError('P0001', 'Conversation not found or not yours');
+      if (conv.state !== 'chat') throw pgError('P0001', 'This conversation has ended; it can no longer be changed');
       conv.chat_events = [...(conv.chat_events || []), clone(p_event)];
       if (p_state != null) conv.state = p_state;
       conv.updated_at = now();
       return null;
+    },
+
+    complete_conversation({ p_conversation_id, p_audit = {}, p_end_timestamp = null }) {
+      if (!uid()) throw pgError('P0001', 'Not authenticated');
+      const conv = tables.conversations.find((c) => c.id === p_conversation_id && c.auditor_id === uid());
+      if (!conv) throw pgError('P0001', 'Conversation not found or not yours');
+      if (conv.state === 'complete') return clone(conv);
+      if (!['audit', 'audit_likertresponse', 'audit_highlight', 'audit_textresponse'].includes(conv.state)) {
+        throw pgError('P0001', 'End the conversation before submitting the audit');
+      }
+      conv.audit = { ...(conv.audit || {}), ...clone(p_audit || {}) };
+      conv.end_timestamp = p_end_timestamp ?? Date.now();
+      conv.state = 'complete';
+      conv.updated_at = now();
+      return clone(conv);
     },
 
     attach_conversation_to_session({ p_session_id, p_conversation_id }) {

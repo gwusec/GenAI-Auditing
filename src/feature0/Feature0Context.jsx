@@ -60,10 +60,12 @@ export function Feature0Provider({ children }) {
     try {
       let expectedConversations = 1;
       let configVersion = null;
+      let configHash = null;
       try {
         const rt = deriveRuntimeConfig(study?.config);
         expectedConversations = rt.conversationsPerAuditor || 1;
         configVersion = rt.configVersion ?? null;
+        configHash = rt.configHash ?? null;
       } catch (_) { /* draft/legacy config — fall back to a single conversation */ }
 
       const launchMetadata = capture && typeof window !== 'undefined'
@@ -74,6 +76,7 @@ export function Feature0Provider({ children }) {
 
       const s = await sessions.createSession(study.id, auditorId || null, {
         configVersion,
+        configHash,
         expectedConversations,
         launchMetadata,
       });

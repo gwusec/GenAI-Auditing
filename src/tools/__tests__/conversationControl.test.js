@@ -86,12 +86,14 @@ describe('provenance (PRD §9 D9)', () => {
     const rc = runtime({ mode: 'fixed_first_turn', fixedFirstTurn: 'Opening line' });
     const c = new Conversation('u');
     applyConversationControl(c, rc);
+    expect(rc.configHash).toMatch(/^[0-9a-f]{14}$/);
     expect(c.provenance).toEqual({
       controlMode: 'fixed_first_turn',
       seedOrFirstTurnText: 'Opening line',
       modelConfigId: 'vllm:org/model',
       modelConfigVersion: 1,
       configVersion: 1,
+      configHash: rc.configHash,
     });
   });
 
@@ -112,6 +114,7 @@ describe('provenance (PRD §9 D9)', () => {
       modelConfigId: 'vllm:org/model',
       modelConfigVersion: 1,
       configVersion: 1,
+      configHash: rc.configHash,
     });
   });
 });

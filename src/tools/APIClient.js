@@ -24,12 +24,30 @@ export function parseSSEEvents(buffer) {
   return { events, rest };
 }
 
+// Stopping a reply (the chat ended while it was still coming): the request is
+// cancelled and the caller gets {status: 'aborted', partial} with the text that
+// had arrived so far.
+const abortError = () => Object.assign(new Error('The reply was stopped'), { name: 'AbortError' });
+const wasAborted = (err, signal) => Boolean(signal && signal.aborted) || (err && err.name === 'AbortError');
+
+// Settle with `promise`, or reject as soon as `signal` aborts (the work itself
+// carries on in the background; used for the WebLLM model load).
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 // Run a completion entirely in the browser via WebLLM (WebGPU) — no relay call.
 // Loads the model on first use (progress surfaced through onStatus), then streams
 // tokens through onToken. Returns the same {status, data} shape as the relay paths.
 // Throws a descriptive Error when WebGPU is unavailable or the model can't load,
 // matching how the relay path throws on non-400 upstream failures.
-async function runWebLLM(llmMessages, relay, { onToken, onStatus } = {}) {
+async function runWebLLM(llmMessages, relay, { onToken, onStatus, signal } = {}) {
   const { checkWebGPU, ensureModel, streamChat } = await import('./webllm/webllmEngine');
   const gpu = await checkWebGPU();
   if (!gpu.ok) throw new Error(gpu.reason);
@@ -42,16 +60,17 @@ async function runWebLLM(llmMessages, relay, { onToken, onStatus } = {}) {
   for (const m of llmMessages) messages.push(m);
 
   if (onStatus) onStatus('⏳ Preparing the model in your browser… the first load can take a minute.');
-  const engine = await ensureModel(modelId, {
+  const engine = await untilAborted(ensureModel(modelId, {
     onProgress: ({ progress }) => {
-      if (!onStatus) return;
+      if (!onStatus || (signal && signal.aborted)) return;
       const pct = progress != null ? ` ${Math.round(progress * 100)}%` : '';
       onStatus(`⏳ Preparing the model in your browser…${pct}`);
     },
-  });
+  }), signal);
   if (onStatus) onStatus(null); // clear the status so streamed tokens start clean
 
-  const full = await streamChat(engine, messages, relay.decoding || {}, { onToken });
+  const full = await streamChat(engine, messages, relay.decoding || {}, { onToken, signal });
+  if (signal && signal.aborted) return { status: 'aborted', partial: full };
   return {
     status: 'success',
     data: { statusCode: 200, body: { message: { role: 'assistant', content: full }, finish_reason: 'stop' } },
@@ -99,19 +118,29 @@ export function createApiClient({ relayClient }) {
      * Streaming request: calls onToken(delta) as tokens arrive and returns the same
      * shape as sendChatMessage. Falls back to a JSON reply transparently (providers
      * that don't stream, or an error), so callers get one result shape either way.
+     * When `signal` aborts, the request is cancelled and the result is
+     * {status: 'aborted', partial} with the text received so far.
      * @param {object[]} contextMessages
-     * @param {{llmRelay: object, pid?: string, onToken?: Function, onStatus?: Function}} options
+     * @param {{llmRelay: object, pid?: string, onToken?: Function, onStatus?: Function, signal?: AbortSignal}} options
      */
-    async sendChatMessageStream(contextMessages, { llmRelay, pid, onToken, onStatus } = {}) {
+    async sendChatMessageStream(contextMessages, { llmRelay, pid, onToken, onStatus, signal } = {}) {
       checkRelayConfig(llmRelay);
       const messages = toLlmMessages(contextMessages);
       // WebLLM runs in-browser — intercept before any network call to the relay.
-      if (llmRelay.backend === 'webllm') return runWebLLM(messages, llmRelay, { onToken, onStatus });
+      if (llmRelay.backend === 'webllm') {
+        try {
+          return await runWebLLM(messages, llmRelay, { onToken, onStatus, signal });
+        } catch (err) {
+          if (wasAborted(err, signal)) return { status: 'aborted', partial: '' };
+          throw err;
+        }
+      }
 
       let res;
       try {
-        res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, relay: llmRelay, stream: true } });
+        res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, relay: llmRelay, stream: true }, signal });
       } catch (err) {
+        if (wasAborted(err, signal)) return { status: 'aborted', partial: '' };
         console.error('[ERROR] Error sending chat message:', err.message);
         throw err;
       }
@@ -121,6 +150,7 @@ export function createApiClient({ relayClient }) {
       if (!res.body || !contentType.includes('text/event-stream')) {
         let data = null;
         try { data = await res.json(); } catch (_) { /* ignore */ }
+        if (signal && signal.aborted) return { status: 'aborted', partial: '' };
         if (!res.ok) {
           console.error('[ERROR] Error sending chat message:', res.status);
           if (res.status === 400) return { status: 'error400', data: null, error: data && data.error };
@@ -147,6 +177,7 @@ export function createApiClient({ relayClient }) {
           }
         }
       } catch (err) {
+        if (wasAborted(err, signal)) return { status: 'aborted', partial: full };
         console.error('[ERROR] Streaming error:', err.message);
         throw err;
       }

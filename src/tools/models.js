@@ -129,13 +129,16 @@ class Conversation {
 }
 
 class Message {
-    constructor({ author, content, referencedMessageId = null, isEdited = false }) {
+    constructor({ author, content, referencedMessageId = null, isEdited = false, interrupted = false }) {
         this.id = uuid.v4();
         this.author = author; // 'user' or 'bot' or 'system'
         this.content = content;
         this.timestamp = Date.now();
         this.referencedMessageId = referencedMessageId;
         this.isEdited = isEdited;
+        // A bot reply cut off because the chat ended while it was still coming.
+        // Only present when true, so older event logs look the same.
+        if (interrupted) this.interrupted = true;
     }
 
     markAsEdited() {

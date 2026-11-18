@@ -37,7 +37,7 @@ export class MockSessionService extends BaseSessionService {
     s.status = s.completedConversations >= s.expectedConversations ? 'complete' : 'in_progress';
   }
 
-  async createSession(studyId, auditorId = null, { configVersion = null, expectedConversations, launchMetadata = null } = {}) {
+  async createSession(studyId, auditorId = null, { configVersion = null, configHash = null, expectedConversations, launchMetadata = null } = {}) {
     if (!studyId) throw new Error('studyId is required');
     if (!Number.isInteger(expectedConversations) || expectedConversations < 1) {
       throw new Error('expectedConversations must be an integer >= 1');
@@ -48,6 +48,7 @@ export class MockSessionService extends BaseSessionService {
       auditorId: auditorId || null,
       anonymous: !auditorId,
       configVersion,
+      configHash,
       expectedConversations,
       completedConversations: 0,
       conversationIds: [],

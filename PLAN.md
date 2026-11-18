@@ -620,6 +620,33 @@ the mapping is at the end.
 - Exports: message rows + a per-conversation row, CSV formula escaping, a study-config hash as the
   version (today `configVersion` is always 1).
 - View-only replay runs on a separate in-memory store and never deletes real data.
+- *As built (2026-11-18):* `0006_data_integrity.sql` splits the conversation policies (read and
+  add your own; update only your own open chat, and only chat → audit; no delete), limits
+  `append_chat_event` to the owner while the chat is open, adds `complete_conversation` (audit
+  answers + complete state + end time in one write; a retry is a no-op) and `config_hash` columns,
+  lets auditors change only `consent` / `launch_metadata` on their own in-progress session, and
+  makes reactions insert-only. `supabase/__tests__/migrations.test.js` runs every migration in
+  PGlite with an `auth.uid()` shim and checks these rules. Every store (`IndexedDBStore`,
+  `SupabaseStore` and the new `MemoryStore`) follows the same rules (`conversationRules`,
+  `ConversationClosedError`) and none has a delete. `ConversationHandler.completeAudit` replaces
+  the three writes; `AuditFlow` shows a "Try again" banner if it fails. Ending the chat stops a
+  reply still streaming (an `AbortController` reaches the relay and WebLLM); what arrived is saved
+  with `interrupted: true` and shows a "Cut off when the chat ended" badge. `ChatTimerSystem`
+  stores time used plus when the clock last started, so a reload keeps the deadline (checked in
+  the browser: a chat expires at its original time after a reload). The sidebar shows whichever
+  limit binds, and the bar is never `NaN`. The clock is saved per session
+  (`chatTimerState:<study>:<session>:<user>`). One App effect decides when it runs (chat state,
+  no tutorial or dialog open), which also fixes a clock frozen through the first chat. The
+  time-up dialog's End button works mid-reply. The sidebar End button still waits for the reply.
+  Exports gain a `conversation` row and message/event rows (flags: edit, edited, interrupted,
+  fixed first turn; restart, end, API error), OWASP-style formula escaping in CSV (undone on
+  import), and `config_hash` (`studyConfigHash`: sorted-key JSON → cyrb53) on sessions,
+  conversations and every row. The data page counts only audit observations. View-only replay
+  loads into `createReplayStore` (in memory); the old code that deleted and re-imported real
+  conversations is gone. *Follow-ups:* a refresh resumes a session only for anonymous auditors,
+  so someone who joins with a code while signed in starts over (unchanged since C4).
+  `ChatBox`'s tutorial effect leaves its callbacks out of its dependencies (lint warning; harmless
+  while App passes stable ones).
 
 **C6 — Packaging and docs.**
 - One Dockerfile + one compose file with `local` and `supabase` profiles; config supplied at

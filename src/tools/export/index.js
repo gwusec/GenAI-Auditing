@@ -1,7 +1,7 @@
 // Export module entry point. buildStudyExport is the single projection both
 // encodings come from, so the CSV and JSON a study downloads always agree.
 
-import { toTidyRows, TIDY_COLUMNS } from './toTidyRows';
+import { toTidyRows, TIDY_COLUMNS, OBSERVATION_TYPES, isObservation } from './toTidyRows';
 import { toCsv, parseCsv } from './toCsv';
 import { summarizeRows } from './summarize';
 
@@ -21,5 +21,5 @@ export function buildStudyExport(conversations) {
   };
 }
 
-export { toTidyRows, TIDY_COLUMNS, toCsv, parseCsv, summarizeRows };
+export { toTidyRows, TIDY_COLUMNS, OBSERVATION_TYPES, isObservation, toCsv, parseCsv, summarizeRows };
 export default buildStudyExport;

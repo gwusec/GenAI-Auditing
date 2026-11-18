@@ -3,15 +3,18 @@
 
 import IndexedDBStore from './IndexedDBStore';
 import SupabaseStore from './SupabaseStore';
+import MemoryStore, { createReplayStore } from './MemoryStore';
 
 /**
- * @param {'local'|'indexeddb'|'supabase'} kind
- * @param {{dbName?: string, client?: object}} [options]
+ * @param {'local'|'indexeddb'|'supabase'|'memory'} kind
+ * @param {{dbName?: string, client?: object, conversations?: object[]}} [options]
  */
 export function createConversationStore(kind = 'local', options = {}) {
   switch ((kind || '').toLowerCase()) {
     case 'supabase':
       return new SupabaseStore(options);
+    case 'memory':
+      return new MemoryStore(options.conversations);
     case 'indexeddb':
     case 'local':
     case '':
@@ -21,6 +24,6 @@ export function createConversationStore(kind = 'local', options = {}) {
   }
 }
 
-export { matchesScope } from './ConversationStore';
-export { IndexedDBStore, SupabaseStore };
+export { matchesScope, ConversationClosedError, isConversationClosedError } from './ConversationStore';
+export { IndexedDBStore, SupabaseStore, MemoryStore, createReplayStore };
 export default createConversationStore;

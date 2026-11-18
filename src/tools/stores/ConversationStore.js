@@ -21,11 +21,20 @@
  *   oldest first. A key that is present filters (`{ studyId: null }` = conversations
  *   saved before conversations carried a study); an absent key doesn't.
  * @property {(id: string, data: object) => Promise<object>} updateConversation
+ *   only while the chat is open (throws ConversationClosedError after that)
  * @property {(id: string, event: object, state?: string) => Promise<void>} appendChatEvent
- *   append one chat event (+ optional state) without rewriting the others
- * @property {(id: string) => Promise<void>} deleteConversation
- * @property {(conversation: object) => Promise<any>} addConversation  import an existing object
- * @property {(scope: ConversationScope) => Promise<void>} deleteConversations
+ *   append one chat event (+ optional state: 'chat' or 'audit') without rewriting
+ *   the others; only while the chat is open
+ * @property {(id: string, result: {audit: object, endTimestamp?: number}) => Promise<object>} completeConversation
+ *   save the audit answers and mark the conversation complete in one write. Only
+ *   from the audit state; calling it again on a complete one returns it unchanged.
+ * @property {(conversation: object) => Promise<any>} addConversation
+ *   import an existing conversation object (the local stores; the database only
+ *   accepts open chats this way)
+ *
+ * There is no delete: study data is never removed through the app (migration
+ * 0006 gives auditors no delete rule), and view-only replay uses its own
+ * in-memory store (MemoryStore) instead of clearing a real one.
  */
 
 /** Does a conversation match a scope? Present keys must match; `userId` matches `userID`. */
@@ -36,6 +45,49 @@ export function matchesScope(conversation, scope = {}) {
   if (has('userId') && (conversation.userID ?? conversation.userId ?? null) !== scope.userId) return false;
   return true;
 }
+
+/**
+ * Thrown when something tries to change a conversation whose chat has ended.
+ * The Supabase store maps the database's refusal (migration 0006) onto it.
+ */
+export class ConversationClosedError extends Error {
+  constructor(message = 'This conversation has ended; it can no longer be changed') {
+    super(message);
+    this.name = 'ConversationClosedError';
+  }
+}
+
+export const isConversationClosedError = (err) =>
+  Boolean(err) && (err.name === 'ConversationClosedError' || /has ended; it can no longer be changed/.test(err.message || ''));
+
+const COMPLETABLE_STATES = ['audit', 'audit_likertresponse', 'audit_highlight', 'audit_textresponse'];
+
+/**
+ * The rules migration 0006 enforces in Postgres, for the stores that keep data
+ * in the browser (IndexedDBStore, MemoryStore), so both backends behave alike.
+ */
+export const conversationRules = {
+  /** Appends and updates: only while the chat is open, and only chat -> audit. */
+  assertOpen(conversation, nextState = null) {
+    if (!conversation) throw new Error('Conversation not found');
+    if (conversation.state !== 'chat') throw new ConversationClosedError();
+    if (nextState != null && !['chat', 'audit'].includes(nextState)) {
+      throw new Error(`A chat can only stay open or end (got ${nextState})`);
+    }
+  },
+  /** The completed conversation, or the same object if it was already complete (a retry). */
+  complete(conversation, { audit = {}, endTimestamp = null } = {}) {
+    if (!conversation) throw new Error('Conversation not found');
+    if (conversation.state === 'complete') return conversation;
+    if (!COMPLETABLE_STATES.includes(conversation.state)) {
+      throw new Error('End the conversation before submitting the audit');
+    }
+    conversation.audit = { ...(conversation.audit || {}), ...(audit || {}) };
+    conversation.endTimestamp = endTimestamp ?? Date.now();
+    conversation.state = 'complete';
+    return conversation;
+  },
+};
 
 const NOT_IMPLEMENTED = (name) => {
   throw new Error(`ConversationStore.${name}() not implemented by this store`);
@@ -48,9 +100,8 @@ export class BaseConversationStore {
   async listConversations() { return NOT_IMPLEMENTED('listConversations'); }
   async updateConversation() { return NOT_IMPLEMENTED('updateConversation'); }
   async appendChatEvent() { return NOT_IMPLEMENTED('appendChatEvent'); }
-  async deleteConversation() { return NOT_IMPLEMENTED('deleteConversation'); }
+  async completeConversation() { return NOT_IMPLEMENTED('completeConversation'); }
   async addConversation() { return NOT_IMPLEMENTED('addConversation'); }
-  async deleteConversations() { return NOT_IMPLEMENTED('deleteConversations'); }
 }
 
 export default BaseConversationStore;

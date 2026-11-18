@@ -17,6 +17,7 @@ function mapSession(r) {
     auditorId: r.auditor_id,
     anonymous: !r.auditor_id,
     configVersion: r.config_version,
+    configHash: r.config_hash ?? null,
     expectedConversations: r.expected_conversations,
     completedConversations: r.completed_conversations,
     conversationIds: r.conversation_ids || [],
@@ -36,13 +37,16 @@ export class SupabaseSessionService extends BaseSessionService {
   get isConfigured() { return Boolean(this.client); }
   _c() { if (!this.client) throw new Error(NEEDS_SETUP); return this.client; }
 
-  async createSession(studyId, auditorId = null, { configVersion = null, expectedConversations, launchMetadata = null } = {}) {
+  async createSession(studyId, auditorId = null, { configVersion = null, configHash = null, expectedConversations, launchMetadata = null } = {}) {
     const { data, error } = await this._c()
       .from('auditor_sessions')
       .insert({
         study_id: studyId,
-        auditor_id: auditorId,
+        // Left out when unknown, so the column default (auth.uid()) applies: an
+        // explicit null would fail the row-level rule (0006).
+        ...(auditorId ? { auditor_id: auditorId } : {}),
         config_version: configVersion,
+        config_hash: configHash,
         expected_conversations: expectedConversations,
         completed_conversations: 0,
         status: 'in_progress',

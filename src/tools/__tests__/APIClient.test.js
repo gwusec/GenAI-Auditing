@@ -77,6 +77,43 @@ describe('APIClient — relay contract', () => {
   });
 });
 
+describe('APIClient — stopping a reply', () => {
+  const abortError = () => Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+
+  test('aborting mid-stream cancels the request and returns the text received so far', async () => {
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      let stream;
+      const body = new ReadableStream({
+        start(controller) {
+          stream = controller;
+          controller.enqueue(new TextEncoder().encode('data: {"delta":"The partial"}\n\n'));
+        },
+      });
+      init.signal.addEventListener('abort', () => stream.error(abortError()));
+      return { ok: true, status: 200, headers: { get: () => 'text/event-stream' }, body };
+    });
+    const controller = new AbortController();
+    const result = await client().sendChatMessageStream([{ author: 'user', content: 'q' }], {
+      llmRelay: RELAY,
+      signal: controller.signal,
+      onToken: () => controller.abort(), // the chat ends after the first token
+    });
+    expect(result).toEqual({ status: 'aborted', partial: 'The partial' });
+    expect(fetchMock.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
+  test('aborting before the relay answers returns no text', async () => {
+    fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      if (init.signal.aborted) reject(abortError()); // like fetch: an already-stopped signal rejects at once
+      init.signal.addEventListener('abort', () => reject(abortError()));
+    }));
+    const controller = new AbortController();
+    const pending = client().sendChatMessageStream([{ author: 'user', content: 'q' }], { llmRelay: RELAY, signal: controller.signal });
+    controller.abort();
+    await expect(pending).resolves.toEqual({ status: 'aborted', partial: '' });
+  });
+});
+
 describe('parseSSEEvents (streaming)', () => {
   test('decodes consecutive data: delta events', () => {
     const { events, rest } = parseSSEEvents('data: {"delta":"Hel"}\n\ndata: {"delta":"lo"}\n\n');

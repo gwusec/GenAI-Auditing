@@ -1,7 +1,7 @@
 // IndexedDBStore — local-mode ConversationStore (Dexie / IndexedDB in the browser).
 import Dexie from 'dexie';
 import { Conversation } from '../models';
-import { BaseConversationStore, matchesScope } from './ConversationStore';
+import { BaseConversationStore, matchesScope, conversationRules } from './ConversationStore';
 
 export class IndexedDBStore extends BaseConversationStore {
   /** @param {string} [dbName] the public demo uses its own database ('trailsDemo') */
@@ -36,17 +36,20 @@ export class IndexedDBStore extends BaseConversationStore {
       .sort((a, b) => a.startTimestamp - b.startTimestamp);
   }
 
+  // Each write runs in one transaction (read, check the rules, write), so a
+  // second tab can't slip a change in between.
   async updateConversation(id, updatedData) {
-    await this.db.conversations.update(id, updatedData);
-    return this.getConversationById(id);
+    return this.db.transaction('rw', this.db.conversations, async () => {
+      conversationRules.assertOpen(await this.db.conversations.get(id), updatedData.state);
+      await this.db.conversations.update(id, updatedData);
+      return this.db.conversations.get(id);
+    });
   }
 
-  // Append a single chat event (+ optional state) inside one transaction, so a
-  // second tab can't interleave a write between the read and the update.
   async appendChatEvent(id, event, state = null) {
     return this.db.transaction('rw', this.db.conversations, async () => {
       const conv = await this.db.conversations.get(id);
-      if (!conv) return undefined;
+      conversationRules.assertOpen(conv, state);
       conv.chatEvents = [...(conv.chatEvents || []), event];
       if (state) conv.state = state;
       await this.db.conversations.put(conv);
@@ -54,17 +57,18 @@ export class IndexedDBStore extends BaseConversationStore {
     });
   }
 
-  async deleteConversation(id) {
-    await this.db.conversations.delete(id);
+  async completeConversation(id, result = {}) {
+    return this.db.transaction('rw', this.db.conversations, async () => {
+      const conv = await this.db.conversations.get(id);
+      if (conv && conv.state === 'complete') return conv;
+      conversationRules.complete(conv, result);
+      await this.db.conversations.put(conv);
+      return conv;
+    });
   }
 
   async addConversation(conversation) {
     return this.db.conversations.add(conversation);
-  }
-
-  async deleteConversations(scope = {}) {
-    const ids = (await this.listConversations(scope)).map((c) => c.id);
-    await this.db.conversations.bulkDelete(ids);
   }
 }
 
