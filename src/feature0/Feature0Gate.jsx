@@ -13,13 +13,14 @@ import {
 } from '../components/ui/icons';
 import InvestigatorAuth from './InvestigatorAuth';
 import AuditorJoin from './AuditorJoin';
-import { useFeature0 } from './Feature0Context';
+import { useNavigate } from '../router';
 import { useColorMode } from '../theme';
 
-export default function Feature0Gate() {
-  const { startDemo } = useFeature0();
+export default function Feature0Gate({ initialRole = 'auditor' }) {
+  const navigate = useNavigate();
   const { mode, toggle: toggleColorMode } = useColorMode();
-  const [role, setRole] = useState('auditor');
+  const [role, setRole] = useState(initialRole);
+  const startDemo = () => navigate('/demo');
 
   return (
     <Box className="relative min-h-screen bg-background px-4 pt-8 sm:pt-16">

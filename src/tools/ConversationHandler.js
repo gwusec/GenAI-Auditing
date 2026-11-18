@@ -108,6 +108,10 @@ export class ConversationHandler extends EventEmitter {
     async addReaction(conversationId, reactionInput) {
         const conversation = await this.store.getConversationById(conversationId);
         if (!conversation) throw new Error(`Conversation with ID ${conversationId} not found`);
+        // Reactions belong to the live chat; once it has ended they are frozen.
+        if (conversation.state && conversation.state !== STATE.CHAT) {
+            throw new Error('Reactions can only be changed while the conversation is in progress');
+        }
         const event = new ChatEvent(CHAT_EVENT_TYPE.NEW_REACTION, makeReactionData(reactionInput));
         conversation.addChatEvent(event);
         // Append-only (§4.6): a reaction never changes state, so pass no state.

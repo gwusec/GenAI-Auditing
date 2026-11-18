@@ -65,7 +65,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
     }
     setStatus('checking'); setStatusMsg('');
     try {
-      const resp = await relay.fetch('/api/ollama/models', { method: 'POST', body: { baseUrl: target } });
+      const resp = await relay.fetch('/api/models', { method: 'POST', body: { relay: { backend: 'ollama', ollamaUrl: target } } });
       const data = await resp.json();
       if (data.ok) {
         setModels(Array.isArray(data.models) ? data.models : []);

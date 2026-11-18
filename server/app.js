@@ -224,81 +224,61 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
   }));
 
   // --- Study setup (investigators) --------------------------------------------
-  app.post('/api/list-models', setupPerIp, investigator, route(async (req, res) => {
+  // One endpoint for the study editor's model picker: the models available for a
+  // relay config, plus whether the configured model is ready. Body: { relay }.
+  // Reply: { ok, models: [{ name, size?, parameterSize?, quantization?, family?, modifiedAt? }],
+  //          status: { ok, stage: 'ready'|'model'|'key'|'reachability'|'config', message }, error? }
+  app.post('/api/models', setupPerIp, investigator, route(async (req, res) => {
     const relay = (req.body && req.body.relay) || {};
-    try {
-      if (relay.backend === 'ollama') {
-        const url = pickOllamaServer(config, relay.ollamaUrl);
-        const models = await listOllamaModels(url, { timeoutMs: t });
-        return res.json({ ok: true, models: models.map((m) => m.name) });
-      }
-      const target = resolveTarget(relay, config, { requireModel: false });
-      if (target.format === 'openai') return res.json({ ok: true, models: await listOpenAiModels(target, { timeoutMs: t }) });
-      return res.json({ ok: true, models: [] }); // Anthropic / Gemini / Cohere: no uniform list endpoint
-    } catch (err) {
-      return res.json({ ok: false, models: [], error: describeFailure(err).message });
+    if (relay.backend === 'webllm') {
+      return res.json({ ok: true, models: [], status: { ok: true, stage: 'config', message: 'WebLLM models run in the browser; test them with "Download & test".' } });
     }
-  }));
-
-  app.post('/api/test-model', setupPerIp, investigator, route(async (req, res) => {
-    const relay = (req.body && req.body.relay) || {};
     let target;
     try {
-      target = resolveTarget(relay, config);
+      target = resolveTarget(relay, config, { requireModel: false });
     } catch (err) {
-      return res.json({ ok: false, stage: 'config', message: describeFailure(err).message });
+      const message = describeFailure(err).message;
+      return res.json({ ok: false, models: [], error: message, status: { ok: false, stage: 'config', message } });
     }
+
+    const wanted = target.kind === 'ollama' ? (relay.ollamaModel || '').trim() : (target.model || '');
     try {
       if (target.kind === 'ollama') {
-        const available = (await listOllamaModels(target.url, { timeoutMs: t })).map((m) => m.name);
-        const present = available.some((n) => n === target.model || n.startsWith(`${target.model}:`));
-        return res.json(present
-          ? { ok: true, stage: 'ready', message: `Connected to Ollama at ${target.url} and "${target.model}" is available.`, availableModels: available }
-          : { ok: false, stage: 'model', message: `Connected to Ollama at ${target.url}, but the model "${target.model}" isn't pulled. Run: ollama pull ${target.model}`, availableModels: available });
+        const raw = await listOllamaModels(target.url, { timeoutMs: t });
+        const models = raw.map((m) => ({
+          name: m.name,
+          size: typeof m.size === 'number' ? m.size : null,
+          modifiedAt: m.modified_at || null,
+          family: (m.details && m.details.family) || null,
+          parameterSize: (m.details && m.details.parameter_size) || null,
+          quantization: (m.details && m.details.quantization_level) || null,
+        }));
+        const present = wanted && models.some((m) => m.name === wanted || m.name.startsWith(`${wanted}:`));
+        const status = !wanted
+          ? { ok: true, stage: 'reachability', message: `Connected to Ollama at ${target.url}.` }
+          : present
+            ? { ok: true, stage: 'ready', message: `Connected to Ollama at ${target.url} and "${wanted}" is available.` }
+            : { ok: false, stage: 'model', message: `Connected to Ollama at ${target.url}, but the model "${wanted}" isn't pulled. Run: ollama pull ${wanted}` };
+        return res.json({ ok: true, models, status });
       }
       if (target.format === 'openai') {
         const ids = await listOpenAiModels(target, { timeoutMs: t });
-        const present = ids.length === 0 || ids.includes(target.model);
-        return res.json({
-          ok: present,
-          stage: present ? 'ready' : 'model',
-          message: present
-            ? `Reached ${target.baseUrl} and credentials are accepted.`
-            : `Reached ${target.baseUrl}, but model "${target.model}" was not listed. Available: ${ids.slice(0, 20).join(', ')}`,
-          availableModels: ids,
-        });
+        const present = !wanted || ids.length === 0 || ids.includes(wanted);
+        const status = present
+          ? { ok: true, stage: wanted ? 'ready' : 'reachability', message: `Reached ${target.baseUrl} and credentials are accepted.` }
+          : { ok: false, stage: 'model', message: `Reached ${target.baseUrl}, but model "${wanted}" was not listed.` };
+        return res.json({ ok: true, models: ids.map((name) => ({ name })), status });
       }
+      // Anthropic / Gemini / Cohere: no uniform list endpoint; the key was checked above.
       return res.json({
         ok: true,
-        stage: 'config',
-        message: `Config for ${target.provider} looks complete. A full live check for this provider isn't implemented yet; it will be verified on the first chat.`,
+        models: [],
+        status: { ok: true, stage: 'config', message: `Config for ${target.provider} looks complete. It will be verified on the first chat.` },
       });
     } catch (err) {
-      const f = describeFailure(err, { target });
+      const message = describeFailure(err, { target }).message;
       const stage = err.response && [401, 403].includes(err.response.status) ? 'key' : 'reachability';
-      return res.json({ ok: false, stage, message: f.message });
-    }
-  }));
-
-  // Installed Ollama models with metadata, for the editor's model picker.
-  app.post('/api/ollama/models', setupPerIp, investigator, route(async (req, res) => {
-    let url;
-    try { url = pickOllamaServer(config, req.body && req.body.baseUrl); } catch (err) {
-      return res.status(400).json({ ok: false, models: [], error: describeFailure(err).message });
-    }
-    try {
-      const raw = await listOllamaModels(url, { timeoutMs: t });
-      const models = raw.map((m) => ({
-        name: m.name,
-        size: typeof m.size === 'number' ? m.size : null,
-        modifiedAt: m.modified_at || null,
-        family: (m.details && m.details.family) || null,
-        parameterSize: (m.details && m.details.parameter_size) || null,
-        quantization: (m.details && m.details.quantization_level) || null,
-      }));
-      return res.json({ ok: true, models });
-    } catch (err) {
-      return res.json({ ok: false, models: [], error: describeFailure(err, { target: { kind: 'ollama' } }).message });
+      return res.json({ ok: false, models: [], error: message, status: { ok: false, stage, message } });
     }
   }));
 

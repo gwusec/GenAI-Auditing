@@ -1,7 +1,7 @@
 // Feature0Context — shares the signed-in user, the active study and the
 // auditor session across the Feature 0 UI. The auth / study / session services
-// come from the Backend (local or Supabase). Also handles the public demo and
-// investigator preview of their own study.
+// come from the Backend (local or Supabase). Which screen shows is decided by the
+// URL (Feature0Shell); this holds the state those screens share.
 
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { parseLaunchMetadata } from '../tools/sessions';
@@ -30,8 +30,8 @@ export function Feature0Provider({ children }) {
   const [user, setUser] = useState(() => auth.getCurrentUser());
   const [activeStudyId, setActiveStudyId] = useState(null);
   const [activeStudy, setActiveStudy] = useState(null); // full study object (incl. config)
-  const [demoMode, setDemoMode] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [session, setSession] = useState(null);          // current AuditorSession
   const [consentAgreed, setConsentAgreed] = useState(false);
 
@@ -48,7 +48,6 @@ export function Feature0Provider({ children }) {
     clearResume();
     setActiveStudyId(null);
     setActiveStudy(null);
-    setDemoMode(false);
     setPreviewMode(false);
     setSession(null);
     setConsentAgreed(false);
@@ -109,11 +108,12 @@ export function Feature0Provider({ children }) {
     const rec = readResume();
     if (!rec || !rec.studyId) return;
     resumedRef.current = true;
+    setResuming(true);
     (async () => {
       const study = await loadStudy(rec.studyId, user.id);
-      if (!study) { clearResume(); return; }
+      if (!study) { clearResume(); setResuming(false); return; }
       try { deriveRuntimeConfig(study.config); }
-      catch (_) { clearResume(); return; }
+      catch (_) { clearResume(); setResuming(false); return; }
       // Restore the session before entering the study: the audit session's
       // conversations are stamped with it from the start.
       if (rec.sessionId) {
@@ -125,6 +125,7 @@ export function Feature0Provider({ children }) {
       setPreviewMode(false);
       if (rec.consented) setConsentAgreed(true);
       setActiveStudyId(rec.studyId);
+      setResuming(false);
     })();
   }, [user, activeStudyId, loadStudy, sessions]);
 
@@ -191,27 +192,26 @@ export function Feature0Provider({ children }) {
     clearResume(); // leaving the study on purpose -> don't auto-resume it
     setActiveStudyId(null);
     setActiveStudy(null);
-    setDemoMode(false);
     setPreviewMode(false);
     setSession(null);
     setConsentAgreed(false);
   }, []);
 
-  // Public demo: no account, no code. Runs in this browser only, in its own
-  // database (see Feature0Shell), so it never touches the backend or any study.
-  const startDemo = useCallback(() => {
-    setPreviewMode(false);
-    setDemoMode(true);
+  // Does this device hold an in-progress session for a study (so its page can
+  // wait for the resume instead of asking for the code again)?
+  const hasSavedSessionFor = useCallback((studyId) => {
+    const rec = readResume();
+    return Boolean(rec && rec.studyId === studyId);
   }, []);
 
   const value = useMemo(() => ({
     auth, studies, sessions, user,
     activeStudyId, setActiveStudyId, activeStudy, loadStudy,
-    demoMode, previewMode, startDemo,
+    previewMode, resuming, hasSavedSessionFor,
     session, consentAgreed, recordConsent, attachConversation, completeConversation,
     signIn, signUp, signOut, joinWithCode, previewStudy, exitStudy,
-  }), [auth, studies, sessions, user, activeStudyId, activeStudy, loadStudy, demoMode, previewMode,
-       startDemo, session, consentAgreed, recordConsent, attachConversation, completeConversation,
+  }), [auth, studies, sessions, user, activeStudyId, activeStudy, loadStudy, previewMode, resuming,
+       hasSavedSessionFor, session, consentAgreed, recordConsent, attachConversation, completeConversation,
        signIn, signUp, signOut, joinWithCode, previewStudy, exitStudy]);
 
   return <Feature0Context.Provider value={value}>{children}</Feature0Context.Provider>;

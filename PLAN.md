@@ -591,12 +591,32 @@ the mapping is at the end.
 - The between-conversation dialogs are modal and can't be dismissed, which also blocks the Exit
   button behind them (seen in the C2 browser check).
 - *Done when:* each role has one predictable path.
+- *As built (2026-11-18):* `src/router` (History API; memory mode for tests) drives
+  `Feature0Shell`: `/` (dashboard or sign-in), `/join[?code=]` (old `/?code=` links redirect
+  there), `/demo`, `/study/:id` (an auditor's session; a refresh resumes it),
+  `/studies/:id/:section` (editor), `/studies/:id/data`, `/studies/:id/preview`. Deep links
+  survive sign-in. `editor/StudyEditor.jsx` + `StudyConfigSections.jsx` replace `StudySetup` /
+  `StudyConfigForm`: one draft, one Save, a warning before unsaved changes are lost, and issues
+  listed per section in the form's words. With the relay's settings it also flags a model server
+  the relay doesn't allow or a provider without an API key; any issue blocks opening the study.
+  `QuestionnaireAuthor` is the Audit section (no Save of its own). One `POST /api/models`
+  replaces `/api/list-models`, `/api/test-model` and `/api/ollama/models`. Study config gains
+  `completion { code, redirectUrl }` (http(s) only): the end screen shows the code and a return
+  link, calls `onSessionComplete` and fires `trails-chatbot:audit-finished`. End and
+  between-conversation dialogs became inline cards, so Exit always works. `ChatHistory` is the one
+  transcript (audit steps and end screen); it is read-only, and reactions are refused once a chat
+  has ended. The data page leaves out the investigator's own preview runs unless ticked. The demo
+  uses one of the relay's allowed Ollama servers. SurveyJS loads its fontless CSS (no Google
+  Fonts). Deleted: `StudySetup`, `StudyConfigForm`, `ChatDialog`, `ExportManager`,
+  `CompleteLayout`. **D4 mode toggle deferred** to ROADMAP Phase 1: it needs the D3 profile
+  (`can_investigate`) first.
 
 **C5 — Data integrity.**
 - Migration `0006`: auditors can only add to their own data and only while the chat is open;
   conversations lock once complete; `append_chat_event` checks ownership, not just membership.
 - Save audit answers and the complete state in one write; cancel a streaming reply when the chat
-  ends; timers use stored deadlines, not tick counts.
+  ends; timers use stored deadlines, not tick counts (after a reload the sidebar reads "no time"
+  and its progress bar gets `NaN`; the overall bar also shows the per-chat percentage).
 - Exports: message rows + a per-conversation row, CSV formula escaping, a study-config hash as the
   version (today `configVersion` is always 1).
 - View-only replay runs on a separate in-memory store and never deletes real data.
@@ -617,6 +637,6 @@ the mapping is at the end.
 | C1 | Phase 0 security checklist; Phase 3 (server enforcement); Phase 5 (official SDKs plug into the catalog) |
 | C2 | Phase 0 (retire `AuditForm`/`SurveyMaker`) |
 | C3 | Prerequisite for Phase 1 (the account/profile model builds on the `Backend` layer) |
-| C4 | Phase 2 (dashboards, D4 toggle); Phase 4 (setup rework, principles, sidebar message) |
+| C4 | Phase 2 (dashboards); Phase 4 (setup rework, principles, sidebar message); D4 toggle moved to Phase 1 |
 | C5 | Phase 3 (resume, interrupted streaming); Phase 4 (highlighting fixes); timer bug `[15]` |
 | C6 | Phase 8 (npm release, docs, code organization) |

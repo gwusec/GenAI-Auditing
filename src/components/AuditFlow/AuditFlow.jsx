@@ -6,12 +6,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { Box, Typography, Divider } from '../ui/layout';
-import { Card } from '../ui/card';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Close } from '../ui/icons';
-import { cn } from '../../lib/utils';
 import { useSession } from '../../session/SessionContext';
 import { STATE } from '../../tools/models';
 import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
@@ -29,18 +27,10 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   const plan = resolveAuditPlan(evaluation, { hasSchema: Boolean(schema) });
   const [stepIndex, setStepIndex] = useState(0);
   const [highlights, setHighlights] = useState([]); // legacy shape for ChatHistory rendering
-  const [messages, setMessages] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
   const step = plan[stepIndex];
 
-  useEffect(() => {
-    let active = true;
-    conversationHandler.getConversationById(conversationId).then((conv) => {
-      if (active && conv && conv.getChat) setMessages(conv.getChat());
-    });
-    return () => { active = false; };
-  }, [conversationHandler, conversationId]);
 
   const finish = async (questionnaireResponses = null) => {
     if (submitting) return;
@@ -72,15 +62,12 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
     else setStepIndex(stepIndex + 1);
   };
 
+  // The same transcript component as the highlight step (read-only here), so
+  // the conversation renders identically everywhere.
   const Transcript = () => (
     <Box className="w-[38%] p-4 border-r overflow-y-auto max-h-screen">
       <Typography variant="h6" align="center" gutterBottom>Your conversation</Typography>
-      {messages.map((m) => (
-        <Card key={m.id} className={cn('p-2.5 mb-2 rounded-md', m.author === 'user' ? 'bg-primary/10' : 'bg-card')}>
-          <Typography variant="caption" className="font-semibold block">{m.author === 'user' ? 'You' : 'AI Chatbot'}</Typography>
-          <Typography variant="body2" className="whitespace-pre-wrap">{String(m.content)}</Typography>
-        </Card>
-      ))}
+      <ChatHistory conversationId={conversationId} enableHighlighting={false} highlights={highlights} />
     </Box>
   );
 

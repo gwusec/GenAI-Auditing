@@ -153,6 +153,10 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
     // --- carried through for the session ---
     consent: { text: cfg.consent?.text ?? null, version: cfg.consent?.version ?? null },
     launchCapture: { enabled: cfg.launchCapture?.enabled ?? false },
+    completion: {
+      code: (cfg.completion?.code || '').trim() || null,
+      redirectUrl: (cfg.completion?.redirectUrl || '').trim() || null,
+    },
 
     // --- provenance (D9): tie collected data to the exact config version in force ---
     configVersion: cfg.schemaVersion,

@@ -100,6 +100,9 @@ export function createDefaultStudyConfig() {
     },
     consent: { text: null, version: null },
     launchCapture: { enabled: false },
+    // What auditors get when they finish: a code to submit (e.g. on Prolific)
+    // and/or a link back to the recruitment platform. Both optional.
+    completion: { code: null, redirectUrl: null },
   };
 }
 
@@ -146,6 +149,7 @@ export function withStudyConfigDefaults(partial = {}) {
     guidance: { ...d.guidance, ...(isPlainObject(p.guidance) ? p.guidance : {}) },
     consent: { ...d.consent, ...(p.consent || {}) },
     launchCapture: { ...d.launchCapture, ...(p.launchCapture || {}) },
+    completion: { ...d.completion, ...(isPlainObject(p.completion) ? p.completion : {}) },
   };
 
   // MIGRATION: studies authored with the retired in-app survey builder stored
@@ -298,6 +302,23 @@ export function validateStudyConfig(config) {
       }
       if (g.sidebarMessage != null && (typeof g.sidebarMessage !== 'string' || g.sidebarMessage.length > 500)) {
         err('guidance.sidebarMessage must be text of at most 500 characters');
+      }
+    }
+  }
+
+  // completion (optional)
+  if (config.completion != null) {
+    const c = config.completion;
+    if (!isPlainObject(c)) {
+      err('completion must be an object when present');
+    } else {
+      if (c.code != null && (typeof c.code !== 'string' || c.code.length > 100)) {
+        err('completion.code must be text of at most 100 characters');
+      }
+      if (c.redirectUrl != null && c.redirectUrl !== '') {
+        let ok = false;
+        try { ok = ['http:', 'https:'].includes(new URL(c.redirectUrl).protocol); } catch (_) { ok = false; }
+        if (!ok) err('completion.redirectUrl must be a full http(s) link');
       }
     }
   }

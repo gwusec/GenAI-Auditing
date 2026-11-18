@@ -50,8 +50,9 @@ const formatTimeRemaining = (ms) => {
  * @param {{studyId?: string|null, sessionId?: string|null}} [props.scope]
  * @param {object} [props.config] runtime config from deriveRuntimeConfig()
  * @param {string|null} props.userId the auditor (or previewing investigator)
+ * @param {Function} [props.onSessionComplete] called once when all conversations are done
  */
-function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null }) {
+function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null }) {
     const studyId = scopeProp.studyId ?? config?.studyId ?? null;
     const sessionId = scopeProp.sessionId ?? null;
     const scope = useMemo(() => ({ studyId, sessionId, userId: userId ?? null }), [studyId, sessionId, userId]);
@@ -462,7 +463,9 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
                                 timerSystem,
                                 STATE,
                                 startNextConversation,
-                                expectedConversations: config?.conversationsPerAuditor ?? null
+                                expectedConversations: config?.conversationsPerAuditor ?? null,
+                                completion: config?.completion ?? null,
+                                onSessionComplete,
                             }} />
                     )}
                 </div>

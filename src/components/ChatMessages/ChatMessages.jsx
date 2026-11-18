@@ -104,6 +104,9 @@ const ChatMessages = ({
     error = null,
     setError = () => { },
     canEditLastMessage = () => false,
+    // A transcript shown after the chat ended (audit steps, finished screen):
+    // no reaction controls, since the chat they belong to is over.
+    readOnly = false,
 }) => {
     const messagesEndRef = useRef(null);
 
@@ -318,7 +321,7 @@ const ChatMessages = ({
                                 </Card>
 
                                 {/* Turn-level reactions on chatbot messages */}
-                                {reactionCfg.enabled && message.author !== 'user' && !editingMessageId && (
+                                {reactionCfg.enabled && !readOnly && message.author !== 'user' && !editingMessageId && (
                                     <MessageReactions
                                         messageId={message.id}
                                         types={reactionCfg.types || []}

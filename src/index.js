@@ -14,6 +14,7 @@ import { ThemeModeProvider } from './theme';
 import { loadTrailsConfig } from './config/trailsConfig';
 import { createBackend } from './backend';
 import { TrailsProvider } from './backend/TrailsContext';
+import { RouterProvider } from './router';
 
 const trailsConfig = loadTrailsConfig(process.env);
 trailsConfig.warnings.forEach((w) => console.warn(`[TRAILS config] ${w}`));
@@ -40,7 +41,9 @@ if (trailsConfig.problems.length) {
   root.render(
     <ThemeModeProvider>
       <TrailsProvider config={trailsConfig} backend={backend}>
-        <Feature0Shell appProps={{ config: {} }} />
+        <RouterProvider>
+          <Feature0Shell appProps={{ config: {} }} />
+        </RouterProvider>
       </TrailsProvider>
     </ThemeModeProvider>
   );

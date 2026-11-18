@@ -7,8 +7,8 @@ import { createDemoStudyConfig } from '../../tools/studyConfig';
 import InvestigatorAuth from '../InvestigatorAuth';
 import AuditorJoin from '../AuditorJoin';
 import StudyDashboard from '../StudyDashboard';
-import StudySetup from '../StudySetup';
-import StudyConfigForm from '../StudyConfigForm';
+import StudyEditor from '../editor/StudyEditor';
+import { ModelSection, ConversationSection, AuditToggles, ConsentSection } from '../editor/StudyConfigSections';
 import Feature0Gate from '../Feature0Gate';
 import ConsentGate from '../ConsentGate';
 import StudyData from '../StudyData';
@@ -29,8 +29,15 @@ test('the public demo runs a valid study config with a SurveyJS questionnaire', 
   expect(demo.guidance.principles.length).toBeGreaterThan(0);
 });
 
+test("the demo uses one of the relay's allowed Ollama servers", () => {
+  const def = createDemoStudyConfig().models[0].baseUrl;
+  expect(createDemoStudyConfig({ ollamaServers: [def] }).models[0].baseUrl).toBe(def);
+  expect(createDemoStudyConfig({ ollamaServers: ['http://ollama:11434'] }).models[0].baseUrl).toBe('http://ollama:11434');
+  expect(createDemoStudyConfig({ ollamaServers: [] }).models[0].baseUrl).toBe(def);
+});
+
 test('Feature 0 UI components import and are React components', () => {
-  for (const C of [InvestigatorAuth, AuditorJoin, StudyDashboard, StudySetup, StudyConfigForm, Feature0Gate, ConsentGate, StudyData]) {
+  for (const C of [InvestigatorAuth, AuditorJoin, StudyDashboard, StudyEditor, ModelSection, ConversationSection, AuditToggles, ConsentSection, Feature0Gate, ConsentGate, StudyData]) {
     expect(typeof C).toBe('function');
   }
 });

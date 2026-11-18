@@ -1,4 +1,5 @@
-// src/components/ChatHistory.jsx
+// ChatHistory — a finished conversation's transcript (audit steps and the end
+// screen). Read-only: no reactions; text selection adds highlights when enabled.
 
 import React, { useEffect, useState } from "react";
 import { useSession } from "../../session/SessionContext";
@@ -164,6 +165,7 @@ const ChatHistory = ({
       isScrollToBottom={false}
       handleTextSelection={handleTextSelection}
       formatTimestamp={formatTimestamp}
+      readOnly
     />
   );
 };

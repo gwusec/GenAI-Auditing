@@ -126,9 +126,10 @@
 }
 
 /*
- * SurveyJS defaults to "Open Sans" downloaded from Google Fonts. Point it at the
- * app's self-hosted Inter instead, so participants' browsers never contact Google
- * (the CSP blocks those requests anyway). `html:root` outranks SurveyJS's `:root`.
+ * SurveyJS defaults to "Open Sans" downloaded from Google Fonts. The app loads its
+ * fontless stylesheet and points it at the self-hosted Inter instead, so
+ * participants' browsers never contact Google (the CSP would block it anyway).
+ * `html:root` outranks SurveyJS's `:root`.
  */
 html:root {
   --font-family: theme('fontFamily.sans');

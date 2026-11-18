@@ -60,10 +60,7 @@ const ConversationHistory = ({ conversation }) => {
             <ChatHistory
                 conversationId={conversation.id}
                 enableHighlighting={false}
-                disableTextSelection={true}
                 highlights={highlights}
-                isAudit={false}
-                auditFinished={true}
             />
             <Card className="free-response p-6 mb-4 rounded-md">
                 <Typography variant="h6" gutterBottom align="center">

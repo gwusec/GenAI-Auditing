@@ -104,8 +104,9 @@ describe('provider addresses come from the relay, not the request', () => {
       expect(r.status).toBe(400);
       expect(r.json.error).toMatch(/allowed list/);
     }
-    const models = await post(`${url}/api/ollama/models`, { baseUrl: `${internal.url}/secret?x=` });
-    expect(models.status).toBe(400);
+    const models = await post(`${url}/api/models`, { relay: { backend: 'ollama', ollamaUrl: `${internal.url}/secret?x=` } });
+    expect(models.json).toMatchObject({ ok: false, status: { ok: false, stage: 'config' } });
+    expect(models.json.error).toMatch(/allowed list/);
     expect(internal.seen).toHaveLength(0);
   });
 
@@ -151,6 +152,44 @@ describe('provider addresses come from the relay, not the request', () => {
   });
 });
 
+// --- the study editor's model list -------------------------------------------------
+
+describe('/api/models', () => {
+  const ollamaTags = (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ models: [{ name: 'llama3.1:latest', size: 4900000000, modified_at: 't', details: { family: 'llama', parameter_size: '8B', quantization_level: 'Q4_K_M' } }] }));
+  };
+
+  test('lists an allowed Ollama server\'s models with details and says whether the chosen one is ready', async () => {
+    const ollama = await fakeUpstream(ollamaTags);
+    const { url } = await startRelay({ OLLAMA_URLS: ollama.url });
+    const ready = await post(`${url}/api/models`, { relay: { backend: 'ollama', ollamaUrl: ollama.url, ollamaModel: 'llama3.1' } });
+    expect(ready.json).toMatchObject({
+      ok: true,
+      models: [{ name: 'llama3.1:latest', parameterSize: '8B', quantization: 'Q4_K_M', family: 'llama' }],
+      status: { ok: true, stage: 'ready' },
+    });
+    const missing = await post(`${url}/api/models`, { relay: { backend: 'ollama', ollamaUrl: ollama.url, ollamaModel: 'qwen2.5' } });
+    expect(missing.json.status).toMatchObject({ ok: false, stage: 'model' });
+    expect(missing.json.status.message).toMatch(/ollama pull qwen2.5/);
+  });
+
+  test('lists OpenAI-compatible model ids from the configured server', async () => {
+    const official = await fakeUpstream((req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'gpt-x' }, { id: 'gpt-y' }] })); });
+    const { url } = await startRelay({ OPENAI_API_KEY: 'k', OPENAI_BASE_URL: official.url });
+    const r = await post(`${url}/api/models`, { relay: { backend: 'api', provider: 'openai', model: 'gpt-y' } });
+    expect(r.json).toMatchObject({ ok: true, models: [{ name: 'gpt-x' }, { name: 'gpt-y' }], status: { ok: true, stage: 'ready' } });
+    expect(official.seen[0].headers.authorization).toBe('Bearer k');
+  });
+
+  test('reports an unreachable server instead of failing the request', async () => {
+    const { url } = await startRelay({ OLLAMA_URLS: 'http://127.0.0.1:1' });
+    const r = await post(`${url}/api/models`, { relay: { backend: 'ollama', ollamaUrl: 'http://127.0.0.1:1' } });
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ ok: false, models: [], status: { ok: false, stage: 'reachability' } });
+  });
+});
+
 // --- request validation ---------------------------------------------------------
 
 describe('chat request validation', () => {
@@ -178,6 +217,10 @@ describe('chat request validation', () => {
     expect((await post(`${url}/api/test-api-key`, { provider: 'openai', baseUrl: 'http://x' })).status).toBe(404);
     expect((await fetch(`${url}/api/ollama/api/tags`, { headers: { 'x-ollama-url': 'http://x' } })).status).toBe(404);
     expect((await post(`${url}/api/set-config`, {})).status).toBe(404);
+    // Replaced by /api/models in C4.
+    for (const path of ['/api/list-models', '/api/test-model', '/api/ollama/models']) {
+      expect((await post(`${url}${path}`, { relay: { backend: 'ollama' } })).status).toBe(404);
+    }
   });
 });
 

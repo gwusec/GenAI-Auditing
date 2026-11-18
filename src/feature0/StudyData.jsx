@@ -15,6 +15,8 @@ import {
   ArrowBack as ArrowBackIcon, Download as DownloadIcon, Refresh as RefreshIcon, Close,
 } from '../components/ui/icons';
 import { useBackend } from '../backend/TrailsContext';
+import { useFeature0 } from './Feature0Context';
+import { useNavigate } from '../router';
 import { buildStudyExport, toTidyRows, summarizeRows } from '../tools/export';
 
 function download(filename, text, mime) {
@@ -31,9 +33,15 @@ function download(filename, text, mime) {
 
 const slug = (s) => (s || 'study').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-export default function StudyData({ study, onBack }) {
+export default function StudyData({ studyId }) {
   const backend = useBackend();
-  const [conversations, setConversations] = useState([]);
+  const { user } = useFeature0();
+  const navigate = useNavigate();
+  const onBack = () => navigate('/');
+  const [study, setStudy] = useState({ id: studyId, title: '' });
+  const [all, setAll] = useState([]);
+  // Investigators' own preview runs are kept out of the data unless asked for.
+  const [includePreviews, setIncludePreviews] = useState(false);
   // Local mode only: conversations saved in this browser before conversations
   // recorded their study. They can't be attributed, so they're offered separately.
   const [unlinked, setUnlinked] = useState([]);
@@ -43,18 +51,28 @@ export default function StudyData({ study, onBack }) {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
+      const loaded = await backend.studies.getStudy(studyId, user.id);
+      if (!loaded) throw new Error('This study was not found, or you do not have access to it.');
+      setStudy(loaded);
       const store = backend.conversations;
-      setConversations(await store.listConversations({ studyId: study.id }));
+      setAll(await store.listConversations({ studyId }));
       setUnlinked(backend.kind === 'local' ? await store.listConversations({ studyId: null }) : []);
     } catch (err) {
       setError(err.message || 'Could not load conversations for this study.');
-      setConversations([]);
+      setAll([]);
     } finally {
       setLoading(false);
     }
-  }, [backend, study.id]);
+  }, [backend, studyId, user.id]);
 
   useEffect(() => { load(); }, [load]);
+
+  const investigatorIds = useMemo(() => new Set([study.ownerId, user.id].filter(Boolean)), [study.ownerId, user.id]);
+  const previewCount = useMemo(() => all.filter((c) => investigatorIds.has(c.userID)).length, [all, investigatorIds]);
+  const conversations = useMemo(
+    () => (includePreviews ? all : all.filter((c) => !investigatorIds.has(c.userID))),
+    [all, includePreviews, investigatorIds],
+  );
 
   const rows = useMemo(() => toTidyRows(conversations), [conversations]);
   const summary = useMemo(() => summarizeRows(rows), [rows]);
@@ -97,6 +115,13 @@ export default function StudyData({ study, onBack }) {
           </Alert>
         )}
 
+        {!loading && previewCount > 0 && (
+          <label className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
+            <input type="checkbox" checked={includePreviews} onChange={(e) => setIncludePreviews(e.target.checked)} />
+            Include your own preview runs ({previewCount})
+          </label>
+        )}
+
         {!loading && unlinked.length > 0 && (
           <Alert variant="info" className="mb-4">
             <AlertDescription>
@@ -115,7 +140,8 @@ export default function StudyData({ study, onBack }) {
           <>
             <Grid container spacing={2} className="mb-6">
               {[
-                ['Conversations', summary.conversationCount],
+                // Every listed conversation, including ones with no observations yet.
+                ['Conversations', conversations.length],
                 ['Observations', summary.observationCount],
                 ['Highlights', summary.highlightCount],
                 ['Text answers', summary.textResponseCount],

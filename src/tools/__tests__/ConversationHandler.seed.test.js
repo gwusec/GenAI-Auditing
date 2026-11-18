@@ -3,7 +3,7 @@
 // database or network is touched.
 
 import { ConversationHandler } from '../ConversationHandler';
-import { Conversation, CHAT_EVENT_TYPE } from '../models';
+import { Conversation, CHAT_EVENT_TYPE, STATE } from '../models';
 import { withStudyConfigDefaults } from '../studyConfig/schema';
 import { deriveRuntimeConfig } from '../studyConfig/deriveRuntimeConfig';
 
@@ -75,4 +75,15 @@ test('addReaction appends a NEW_REACTION event and persists', async () => {
   expect(evt.type).toBe(CHAT_EVENT_TYPE.NEW_REACTION);
   expect(state).toBeNull();
   expect(store.updateConversation).not.toHaveBeenCalled();
+});
+
+test('reactions are frozen once the chat has ended', async () => {
+  for (const state of [STATE.AUDIT, STATE.COMPLETE]) {
+    const conv = new Conversation('u');
+    conv.state = state;
+    store.getConversationById.mockResolvedValue(conv);
+    await expect(handlerWith().addReaction(conv.id, { messageId: 'm1', type: 'flag', value: true }))
+      .rejects.toThrow(/in progress/);
+  }
+  expect(store.appendChatEvent).not.toHaveBeenCalled();
 });

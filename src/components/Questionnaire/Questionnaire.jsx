@@ -6,7 +6,8 @@
 import React, { useMemo, useEffect } from 'react';
 import { Model } from 'survey-core';
 import { Survey } from 'survey-react-ui';
-import 'survey-core/survey-core.min.css';
+// The fontless build: no @font-face pointing at Google Fonts (index.css sets the font).
+import 'survey-core/survey-core.fontless.min.css';
 import { sanitizeSurveySchema } from '../../tools/audit/questionnaire';
 
 // Bridge our design tokens onto SurveyJS's CSS custom properties so the questionnaire
