@@ -1,8 +1,10 @@
 // The /demo page picks its model from what the visitor may use: an Ollama server
 // on the relay when they can see one, otherwise a small model in their browser
 // (WebLLM). In a Supabase deployment visitors can't read the relay's settings or
-// chat through it, so they always get the in-browser model.
+// chat through it, so they always get the in-browser model. Each visit starts
+// fresh; a refresh in the same tab keeps the conversation.
 
+import 'fake-indexeddb/auto';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -20,6 +22,7 @@ import { MockAuthProvider } from '../../tools/auth';
 import { MockStudyService } from '../../tools/studies';
 import { MockSessionService } from '../../tools/sessions';
 import { DEMO_WEBLLM_MODEL } from '../../tools/studyConfig/demo';
+import { IndexedDBStore } from '../../tools/stores/IndexedDBStore';
 
 function makeBackend({ kind = 'local', ollamaServers = ['http://localhost:11434'] } = {}) {
   return {
@@ -74,9 +77,21 @@ function setWebGPU(available) {
   }
 }
 
-beforeEach(() => {
+// What a browser keeps from an earlier demo.
+const TIMER_KEY = 'chatTimerState:demo:demo-guest';
+const demoDb = () => new IndexedDBStore('trailsDemo');
+async function leaveAnEarlierDemo() {
+  await demoDb().createConversation({ studyId: 'demo', userId: 'demo-guest' });
+  localStorage.setItem(TIMER_KEY, JSON.stringify({ v: 2, usedMs: 600000 }));
+}
+const savedConversations = () => demoDb().listConversations({ studyId: 'demo' });
+
+beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   setWebGPU(true);
+  localStorage.clear();
+  sessionStorage.clear();
+  await demoDb().clear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -119,5 +134,31 @@ describe('the demo page', () => {
     expect(container.querySelector('h1').textContent).toBe("This browser can't run the demo");
     expect(container.textContent).toMatch(/needs WebGPU/);
     expect(auditSession()).toBeNull();
+  });
+
+  test("a new visit doesn't resume a demo left earlier", async () => {
+    await leaveAnEarlierDemo();
+    await renderDemo(makeBackend({ ollamaServers: [] }));
+    await settled(auditSession);
+    expect(await savedConversations()).toHaveLength(0);
+    expect(localStorage.getItem(TIMER_KEY)).toBeNull();
+  });
+
+  test('a refresh in the same tab keeps the conversation and its time', async () => {
+    sessionStorage.setItem('trails.demoVisit', '1');
+    await leaveAnEarlierDemo();
+    await renderDemo(makeBackend({ ollamaServers: [] }));
+    await settled(auditSession);
+    expect(await savedConversations()).toHaveLength(1);
+    expect(localStorage.getItem(TIMER_KEY)).not.toBeNull();
+  });
+
+  test('Exit demo ends the visit, so the next one starts fresh', async () => {
+    await renderDemo(makeBackend({ ollamaServers: [] }));
+    await settled(auditSession);
+    expect(sessionStorage.getItem('trails.demoVisit')).toBe('1');
+    const exitButton = [...container.querySelectorAll('button')].find((b) => b.textContent.includes('Exit demo'));
+    await act(async () => { exitButton.click(); });
+    expect(sessionStorage.getItem('trails.demoVisit')).toBeNull();
   });
 });
