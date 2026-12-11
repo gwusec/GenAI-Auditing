@@ -1,115 +1,104 @@
-import CompleteLayout from "../layouts/CompleteLayout";
-import React, { useEffect, useState } from "react";
+// CompletePage — what an auditor sees after finishing a conversation's audit:
+// the completed conversation, plus either a button for the study's next
+// conversation or, once they're done, the study's completion code / return
+// link. Shown inline (never a blocking dialog), so Exit stays reachable.
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Card } from "../components/ui/card";
+import { Button } from "../components/ui/button";
+import { Typography } from "../components/ui/layout";
+import { ContentCopy as ContentCopyIcon } from "../components/ui/icons";
+import ConversationHistory from "../components/ConversationHistory/ConversationHistory";
 
-export function configuredStudyCompletion(conversations, completeState, expectedConversations) {
-    if (!Number.isInteger(expectedConversations) || expectedConversations < 1) return null;
-    const completedCount = conversations.filter((c) => c.state === completeState).length;
-    const latestIsComplete = conversations.length > 0 &&
-        conversations[conversations.length - 1].state === completeState;
-    if (!latestIsComplete) return null;
-    return { needsAnother: completedCount < expectedConversations };
+/**
+ * Where the auditor is in the session.
+ * @returns {{kind: 'in-progress'|'next'|'finished', completed: number, expected: number, timeRanOut?: boolean}}
+ */
+export function sessionOutcome({ conversations, completeState, expectedConversations, canStartNewChat }) {
+    const completed = conversations.filter((c) => c.state === completeState).length;
+    const expected = Number.isInteger(expectedConversations) && expectedConversations > 0 ? expectedConversations : 1;
+    const latestIsComplete = conversations.length > 0 && conversations[conversations.length - 1].state === completeState;
+    if (!latestIsComplete) return { kind: 'in-progress', completed, expected };
+    if (completed < expected && canStartNewChat) return { kind: 'next', completed, expected };
+    return { kind: 'finished', completed, expected, timeRanOut: completed < expected };
 }
 
-function CompletePage(
-    {
-        isViewOnly,
-        activeConversation,
-        surveyQuestions,
+function FinishedCard({ outcome, completion }) {
+    const [copied, setCopied] = useState(false);
+    const copy = async () => {
+        try { await navigator.clipboard.writeText(completion.code); setCopied(true); } catch (_) { /* clipboard blocked */ }
+    };
+    return (
+        <Card className="mx-auto mb-4 mt-4 w-full max-w-2xl p-6 text-center">
+            <Typography variant="h6" className="font-semibold">
+                {outcome.timeRanOut ? "Time's up. Thank you for taking part!" : "Thank you! You've finished this study."}
+            </Typography>
+            {completion?.code && (
+                <div className="mt-4">
+                    <Typography variant="body2" color="text.secondary">Your completion code</Typography>
+                    <div className="mt-1 flex items-center justify-center gap-2">
+                        <span className="rounded-md bg-muted px-3 py-1.5 font-mono text-lg tracking-[2px]">{completion.code}</span>
+                        <Button variant="ghost" size="icon" onClick={copy} aria-label="Copy completion code"><ContentCopyIcon size={18} /></Button>
+                    </div>
+                    {copied && <Typography variant="caption" color="text.secondary">Copied</Typography>}
+                </div>
+            )}
+            {completion?.redirectUrl && (
+                <Button asChild className="mt-4">
+                    <a href={completion.redirectUrl} rel="noreferrer">Return to the study platform</a>
+                </Button>
+            )}
+            {!completion?.code && !completion?.redirectUrl && (
+                <Typography variant="body2" color="text.secondary" className="mt-2">You can close this page now.</Typography>
+            )}
+        </Card>
+    );
+}
+
+function CompletePage({
+    isViewOnly,
+    activeConversation,
+    conversations,
+    timerSystem,
+    STATE,
+    startNextConversation,
+    expectedConversations = null,
+    completion = null,
+    onSessionComplete = null,
+}) {
+    const outcome = useMemo(() => sessionOutcome({
         conversations,
-        timerSystem,
-        STATE,
-        startNextConversation,
-        expectedConversations = null,
-    }
-) {
-    const [showAfterChatOneDialog, setShowAfterChatOneDialog] = useState(false);
-    const [showAfterChatTwoDialogNoTime, setShowAfterChatTwoDialogNoTime] = useState(false);
-    const [showAfterChatTwoDialogWithTime, setShowAfterChatTwoDialogWithTime] = useState(false);
+        completeState: STATE.COMPLETE,
+        expectedConversations,
+        canStartNewChat: timerSystem.canStartNewChat(),
+    }), [conversations, STATE, expectedConversations, timerSystem]);
 
-    const handleCloseChatTwoDialogNoTime = () => {
-        setShowAfterChatTwoDialogNoTime(false);
-    };
-
-    const handleCloseChatOneDialog = () => {
-        setShowAfterChatOneDialog(false);
-        startNextConversation();
-    };
-
-    const handleCloseChatTwoDialogWithTime = () => {
-        setShowAfterChatTwoDialogWithTime(false);
-        startNextConversation();
-    };
-
+    // Announce the end of the session once: to the app (Feature 0) and, for pages
+    // that embed TRAILS, as a DOM event with the conversation ids.
+    const announced = useRef(false);
     useEffect(() => {
-        const configured = configuredStudyCompletion(
-            conversations,
-            STATE.COMPLETE,
-            expectedConversations,
-        );
-
-        // Study sessions are intentionally fixed at N conversations. The legacy
-        // standalone flow below may still offer extra chats while time remains.
-        if (configured) {
-            setShowAfterChatOneDialog(configured.needsAnother);
-            setShowAfterChatTwoDialogWithTime(false);
-            setShowAfterChatTwoDialogNoTime(!configured.needsAnother);
-            return;
-        }
-
-        if (conversations.length === 1 && conversations[0].state === STATE.COMPLETE) {
-            setShowAfterChatOneDialog(true);
-        } else if (
-            conversations.length === 2 &&
-            conversations[0].state === STATE.COMPLETE &&
-            conversations[1].state === STATE.COMPLETE &&
-            timerSystem.canStartNewChat()
-        ) {
-            setShowAfterChatTwoDialogWithTime(true);
-        } else if (
-            conversations.length === 2 &&
-            conversations[0].state === STATE.COMPLETE &&
-            conversations[1].state === STATE.COMPLETE &&
-            !timerSystem.canStartNewChat()
-        ) {
-            setShowAfterChatTwoDialogNoTime(true);
-            setShowAfterChatTwoDialogWithTime(false);
-            setShowAfterChatOneDialog(false);
-        } else if (
-            conversations.length > 2 &&
-            conversations[0].state === STATE.COMPLETE &&
-            conversations[1].state === STATE.COMPLETE &&
-            conversations[conversations.length - 1].state === STATE.COMPLETE &&
-            timerSystem.canStartNewChat()
-        ) {
-            setShowAfterChatTwoDialogNoTime(false);
-            setShowAfterChatTwoDialogWithTime(true);
-            setShowAfterChatOneDialog(false);
-        } else if (
-            conversations.length > 2 &&
-            conversations[0].state === STATE.COMPLETE &&
-            conversations[1].state === STATE.COMPLETE &&
-            conversations[conversations.length - 1].state === STATE.COMPLETE &&
-            !timerSystem.canStartNewChat()
-        ) {
-            setShowAfterChatTwoDialogNoTime(true);
-            setShowAfterChatTwoDialogWithTime(false);
-            setShowAfterChatOneDialog(false);
-        }
-    }, [conversations, timerSystem, STATE, expectedConversations]);
+        if (outcome.kind !== 'finished' || announced.current) return;
+        announced.current = true;
+        if (onSessionComplete) onSessionComplete();
+        document.dispatchEvent(new CustomEvent('trails-chatbot:audit-finished', {
+            detail: { conversationIds: conversations.map((c) => c.id) },
+            bubbles: true,
+        }));
+    }, [outcome.kind, onSessionComplete, conversations]);
 
     return (
-        <CompleteLayout {...{
-            isViewOnly,
-            showAfterChatOneDialog,
-            handleCloseChatOneDialog,
-            showAfterChatTwoDialogNoTime,
-            handleCloseChatTwoDialogNoTime,
-            showAfterChatTwoDialogWithTime,
-            handleCloseChatTwoDialogWithTime,
-            activeConversation,
-            surveyQuestions
-        }} />
-    )
+        <div className="h-full overflow-y-auto px-4">
+            {!isViewOnly && outcome.kind === 'next' && (
+                <Card className="mx-auto mb-4 mt-4 flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 p-4">
+                    <Typography variant="body1">
+                        Conversation {outcome.completed} of {outcome.expected} done.
+                    </Typography>
+                    <Button onClick={startNextConversation}>Start conversation {outcome.completed + 1}</Button>
+                </Card>
+            )}
+            {!isViewOnly && outcome.kind === 'finished' && <FinishedCard outcome={outcome} completion={completion} />}
+            <ConversationHistory conversation={activeConversation} />
+        </div>
+    );
 }
 
 export default CompletePage;

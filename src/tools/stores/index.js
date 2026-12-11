@@ -1,19 +1,20 @@
-// ConversationStore factory (Phase 2B seam entry point).
-//
-// Chooses the persistence backend at runtime. Defaults to local IndexedDB so the
-// app behaves exactly as before; set REACT_APP_PERSISTENCE=supabase (and provide
-// the Supabase env vars) to switch — no caller changes required.
+// ConversationStore implementations. The app gets its store from the Backend
+// (src/backend); this factory is for building one by kind (backend + tests).
 
 import IndexedDBStore from './IndexedDBStore';
 import SupabaseStore from './SupabaseStore';
+import MemoryStore, { createReplayStore } from './MemoryStore';
 
-let singleton = null;
-let override = null; // runtime override (e.g. demo forces local persistence)
-
-export function createConversationStore(kind = process.env.REACT_APP_PERSISTENCE || 'indexeddb', options = {}) {
+/**
+ * @param {'local'|'indexeddb'|'supabase'|'memory'} kind
+ * @param {{dbName?: string, client?: object, conversations?: object[]}} [options]
+ */
+export function createConversationStore(kind = 'local', options = {}) {
   switch ((kind || '').toLowerCase()) {
     case 'supabase':
       return new SupabaseStore(options);
+    case 'memory':
+      return new MemoryStore(options.conversations);
     case 'indexeddb':
     case 'local':
     case '':
@@ -23,19 +24,6 @@ export function createConversationStore(kind = process.env.REACT_APP_PERSISTENCE
   }
 }
 
-/** Force a persistence backend at runtime (resets the shared store). */
-export function setPersistenceOverride(kind) {
-  override = kind;
-  singleton = null;
-}
-
-/** Lazily-created shared store used by the app. */
-export function getConversationStore() {
-  if (!singleton) {
-    singleton = createConversationStore(override || undefined);
-  }
-  return singleton;
-}
-
-export { IndexedDBStore, SupabaseStore };
-export default getConversationStore;
+export { matchesScope, ConversationClosedError, isConversationClosedError } from './ConversationStore';
+export { IndexedDBStore, SupabaseStore, MemoryStore, createReplayStore };
+export default createConversationStore;

@@ -8,6 +8,9 @@
 //
 // Pure module: no React, no DB, no I/O. Safe to unit-test in isolation.
 
+import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from '../principles';
+import { legacySurveyToSurveyJS } from '../audit/legacySurvey';
+
 /** Bump on any breaking change to the shape. Stamped onto sessions/conversations. */
 export const STUDY_CONFIG_SCHEMA_VERSION = 1;
 
@@ -35,14 +38,12 @@ export const PROVIDERS = Object.keys(PROVIDER_META);
 // Which providers the config UI offers. The public/hosted build exposes only the
 // local / in-browser providers (Ollama + WebLLM) — no API keys, no auditor data
 // routed to arbitrary commercial orgs. A self-hosted deployment unlocks the
-// commercial cloud providers by setting REACT_APP_COMMERCIAL_CONNECTORS.
+// commercial cloud providers (TrailsConfig.commercialConnectors, from
+// REACT_APP_COMMERCIAL_CONNECTORS).
 export const PUBLIC_PROVIDERS = ['ollama', 'webllm'];
-export function commercialConnectorsEnabled() {
-  const v = String(process.env.REACT_APP_COMMERCIAL_CONNECTORS || '').toLowerCase();
-  return v === 'true' || v === 'on' || v === '1';
-}
-export function availableProviders() {
-  return commercialConnectorsEnabled() ? PROVIDERS : PUBLIC_PROVIDERS;
+/** @param {boolean} commercialConnectors from TrailsConfig */
+export function availableProviders(commercialConnectors = false) {
+  return commercialConnectors ? PROVIDERS : PUBLIC_PROVIDERS;
 }
 
 /** Turn-level reaction types (PRD §6.1 / AUD-5). */
@@ -91,8 +92,17 @@ export function createDefaultStudyConfig() {
       questionnaire: { enabled: true, schema: null },
       spanHighlighting: { enabled: true },
     },
+    // What auditors see while chatting: the principles to check the chatbot
+    // against ("Title: description" each) and the guidance note in the sidebar.
+    guidance: {
+      principles: [...DEFAULT_PRINCIPLES],
+      sidebarMessage: DEFAULT_SIDEBAR_MESSAGE,
+    },
     consent: { text: null, version: null },
     launchCapture: { enabled: false },
+    // What auditors get when they finish: a code to submit (e.g. on Prolific)
+    // and/or a link back to the recruitment platform. Both optional.
+    completion: { code: null, redirectUrl: null },
   };
 }
 
@@ -136,9 +146,20 @@ export function withStudyConfigDefaults(partial = {}) {
       questionnaire: { ...d.evaluation.questionnaire, ...((p.evaluation && p.evaluation.questionnaire) || {}) },
       spanHighlighting: { ...d.evaluation.spanHighlighting, ...((p.evaluation && p.evaluation.spanHighlighting) || {}) },
     },
+    guidance: { ...d.guidance, ...(isPlainObject(p.guidance) ? p.guidance : {}) },
     consent: { ...d.consent, ...(p.consent || {}) },
     launchCapture: { ...d.launchCapture, ...(p.launchCapture || {}) },
+    completion: { ...d.completion, ...(isPlainObject(p.completion) ? p.completion : {}) },
   };
+
+  // MIGRATION: studies authored with the retired in-app survey builder stored
+  // their questionnaire as `surveyQuestions`. Carry it over as a SurveyJS schema
+  // (unless a SurveyJS questionnaire already exists). The legacy key is dropped.
+  if (isPlainObject(p.surveyQuestions) && !merged.evaluation.questionnaire.schema) {
+    const { schema, wantsHighlighting } = legacySurveyToSurveyJS(p.surveyQuestions);
+    if (schema) merged.evaluation.questionnaire = { ...merged.evaluation.questionnaire, enabled: true, schema };
+    if (wantsHighlighting) merged.evaluation.spanHighlighting = { ...merged.evaluation.spanHighlighting, enabled: true };
+  }
   return merged;
 }
 
@@ -261,6 +282,44 @@ export function validateStudyConfig(config) {
     }
     if (!isPlainObject(ev.spanHighlighting) || typeof ev.spanHighlighting.enabled !== 'boolean') {
       err('evaluation.spanHighlighting.enabled must be a boolean');
+    }
+  }
+
+  // guidance (optional: absent fields fall back to the defaults)
+  if (config.guidance != null) {
+    const g = config.guidance;
+    if (!isPlainObject(g)) {
+      err('guidance must be an object when present');
+    } else {
+      if (g.principles != null) {
+        if (!Array.isArray(g.principles)) err('guidance.principles must be a list');
+        else {
+          if (g.principles.length > 30) err('guidance.principles can have at most 30 entries');
+          if (g.principles.some((x) => !isNonEmptyString(x) || x.length > 300)) {
+            err('each guidance principle must be non-empty text of at most 300 characters');
+          }
+        }
+      }
+      if (g.sidebarMessage != null && (typeof g.sidebarMessage !== 'string' || g.sidebarMessage.length > 500)) {
+        err('guidance.sidebarMessage must be text of at most 500 characters');
+      }
+    }
+  }
+
+  // completion (optional)
+  if (config.completion != null) {
+    const c = config.completion;
+    if (!isPlainObject(c)) {
+      err('completion must be an object when present');
+    } else {
+      if (c.code != null && (typeof c.code !== 'string' || c.code.length > 100)) {
+        err('completion.code must be text of at most 100 characters');
+      }
+      if (c.redirectUrl != null && c.redirectUrl !== '') {
+        let ok = false;
+        try { ok = ['http:', 'https:'].includes(new URL(c.redirectUrl).protocol); } catch (_) { ok = false; }
+        if (!ok) err('completion.redirectUrl must be a full http(s) link');
+      }
     }
   }
 

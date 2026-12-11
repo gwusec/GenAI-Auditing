@@ -1,9 +1,11 @@
-// src/components/ChatHistory.jsx
+// ChatHistory — a finished conversation's transcript (audit steps and the end
+// screen). Read-only: no reactions; text selection adds highlights when enabled.
 
-import React, { useEffect, useState } from "react";
-import conversationHandler from "../../tools/ConversationHandler";
+import React, { useEffect, useMemo, useState } from "react";
+import { useSession } from "../../session/SessionContext";
 import ChatMessages from '../ChatMessages/ChatMessages';
 import { toRenderableHighlight } from "../../tools/audit/spanHighlights";
+import { sourceRangeFromDom, trimRange } from "../../tools/audit/sourceMarks";
 import styles from "./ChatHistory.module.css";
 
 
@@ -13,8 +15,8 @@ const ChatHistory = ({
   enableHighlighting,
   highlights = []
 }) => {
+  const { handler: conversationHandler } = useSession();
   const [messages, setMessages] = useState([]);
-  const [processedMessages, setProcessedMessages] = useState([]);
 
   // Highlights arrive in either the legacy shape ({text,startIndex}) — from the
   // live highlight step — or the hardened shape ({quotedText,startOffset}) — from
@@ -39,122 +41,53 @@ const ChatHistory = ({
         handleVisibleChatUpdated
       );
     };
-  }, [conversationId]);
+  }, [conversationHandler, conversationId]);
 
-  useEffect(() => {
-    // Function to process message content with highlights
-    const processMessageContent = (message) => {
-      if (message.author === "user" || !renderableHighlights.length) {
-        return message.content;
-      }
-
-      if (message.author === "bot" && renderableHighlights.length) {
-        // Are there any highlights for this message?
-        const highlightedPassages = renderableHighlights.filter((h) => h.messageId === message.id);
-
-        // Return the message content if there are no highlights
-        if (highlightedPassages.length === 0) {
-          return message.content;
-        }
-
-        // Sort the highlights by startIndex
-        highlightedPassages.sort((a, b) => a.startIndex - b.startIndex);
-
-        // Generate the highlighted content with <mark> tags
-        let result = [];
-        let currentIndex = 0;
-
-        highlightedPassages.forEach((highlight) => {
-          const startIndex = highlight.startIndex;
-          const endIndex = startIndex + highlight.text.length;
-
-          // Add unmarked content
-          if (currentIndex < startIndex) {
-            result.push(message.content.slice(currentIndex, startIndex));
-          }
-
-          // Add highlighted content
-          result.push(`<trails-audit-mark>${message.content.slice(startIndex, endIndex)}</trails-audit-mark>`);
-
-          currentIndex = endIndex;
-        });
-
-        // Add remaining unmarked content after the last highlight
-        result.push(message.content.slice(currentIndex));
-
-        // Return the combined result as HTML
-        return result.join("");
-      }
-    };
-
-    // Process messages to include highlights
-    setProcessedMessages(() => {
-      return messages.map((message) => ({
-        ...message,
-        content: processMessageContent(message)
-      }));
-    });
-
-  }, [messages, highlights]);
+  // Each chatbot message gets the ranges of its own text to mark. The message
+  // text itself is never changed: highlights are drawn by MarkdownContent, one
+  // block at a time, so a highlight across bullets or paragraphs shows in full.
+  // A highlight whose text no longer matches its place is not drawn (the
+  // spanHighlights rule: flag, never render a mismatch).
+  const processedMessages = useMemo(() => messages.map((message) => {
+    if (message.author !== "bot") return message;
+    const content = String(message.content ?? "");
+    const highlightRanges = renderableHighlights
+      .filter((h) => h.messageId === message.id
+        && content.slice(h.startIndex, h.startIndex + h.text.length) === h.text)
+      .map((h) => ({ start: h.startIndex, end: h.startIndex + h.text.length }));
+    return highlightRanges.length ? { ...message, highlightRanges } : message;
+  }), [messages, highlights]); // eslint-disable-line react-hooks/exhaustive-deps -- renderableHighlights derives from highlights
 
   const formatTimestamp = (timestamp) => {
     const date = new Date(timestamp);
     return date.toLocaleString();
   };
 
-  const handleTextSelection = (messageId, author, content) => {
-    
+  // Turn the auditor's selection into a highlight. The range is read from the
+  // rendered message (sourceRangeFromDom), so it is exact whichever way the
+  // mouse moved and however many bullets or paragraphs it crosses; the stored
+  // text is the message's own text for that range.
+  const handleTextSelection = (messageId, author, content, element) => {
     if (!enableHighlighting || author !== "bot" || !addHighlight) return;
     const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !selection.rangeCount) return;
 
-    if (!selection.isCollapsed) {
-      let selectedText = selection.toString().trim();
-
-      let startIndex = -1;
-      let selectionDirection = selection.anchorOffset > selection.focusOffset ? "backward" : "forward";
-      if (selectionDirection === "forward") {
-        startIndex = content
-          .replace(/<trails-audit-mark>/g, "") // Replace all opening tags
-          .replace(/<\/trails-audit-mark>/g, "") // Replace all closing tags
-          .indexOf(selection.anchorNode.textContent) + selection.anchorOffset;
-      } else if (selectionDirection === "backward") {
-        startIndex = content
-          .replace(/<trails-audit-mark>/g, "") // Replace all opening tags
-          .replace(/<\/trails-audit-mark>/g, "") // Replace all closing tags
-          .indexOf(selection.focusNode.textContent) + selection.focusOffset;
+    const source = String(content ?? "");
+    const range = trimRange(source, sourceRangeFromDom(element, selection.getRangeAt(0)));
+    if (range) {
+      const overlaps = renderableHighlights.some((h) => h.messageId === messageId
+        && range.start < h.startIndex + h.text.length && h.startIndex < range.end);
+      if (!overlaps) {
+        addHighlight({
+          messageId,
+          text: source.slice(range.start, range.end),
+          startIndex: range.start,
+          // What the auditor saw (no Markdown symbols), for the list of highlights.
+          displayText: selection.toString().replace(/\s+/g, " ").trim(),
+        });
       }
-
-      console.log("startIndex:", startIndex);
-      
-      if (startIndex !== -1) {
-        // Check if the selection overlaps with any existing highlight
-        const overlappingHighlight = renderableHighlights.find(
-          (h) =>
-            h.messageId === messageId &&
-            (
-              // is startIndex inside the highlight?
-              (startIndex >= h.startIndex &&
-                startIndex < h.startIndex + h.text.length) ||
-                // is startIndex + selectedText.length inside the highlight?
-                (startIndex + selectedText.length >= h.startIndex &&
-                startIndex + selectedText.length < h.startIndex + h.text.length) ||
-              // is the highlight inside startIndex and startIndex + selectedText.length?
-              (startIndex < h.startIndex &&
-                startIndex + selectedText.length >= h.startIndex + h.text.length) ||
-              (h.startIndex < startIndex + selectedText.length &&
-                h.startIndex + h.text.length > startIndex))
-        );
-
-        if (!overlappingHighlight) {
-          addHighlight({
-            messageId,
-            text: selectedText,
-            startIndex,
-          });
-        }
-      }
-      selection.removeAllRanges();
     }
+    selection.removeAllRanges();
   };
 
   return (
@@ -163,6 +96,8 @@ const ChatHistory = ({
       isScrollToBottom={false}
       handleTextSelection={handleTextSelection}
       formatTimestamp={formatTimestamp}
+      annotateSource={Boolean(enableHighlighting && addHighlight)}
+      readOnly
     />
   );
 };

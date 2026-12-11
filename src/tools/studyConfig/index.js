@@ -8,7 +8,6 @@ export {
   PROVIDER_META,
   PUBLIC_PROVIDERS,
   availableProviders,
-  commercialConnectorsEnabled,
   REACTION_TYPES,
   LIFECYCLE_STATES,
   createDefaultStudyConfig,
@@ -18,4 +17,6 @@ export {
 } from './schema';
 
 export { deriveRuntimeConfig, modelToRelay } from './deriveRuntimeConfig';
+export { createDemoStudyConfig } from './demo';
 export { applyConversationControl, buildConversationProvenance } from './conversationControl';
+export { studyConfigHash, stableStringify } from './configHash';

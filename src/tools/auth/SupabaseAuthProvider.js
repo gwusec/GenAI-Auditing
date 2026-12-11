@@ -1,14 +1,13 @@
 // SupabaseAuthProvider — production auth via Supabase Auth (supabase-js v2).
-// Activated when REACT_APP_SUPABASE_URL/ANON_KEY are set and REACT_APP_AUTH=supabase.
+// The Backend uses it when REACT_APP_BACKEND=supabase (see src/backend).
 // Maintains a cached current user (updated via onAuthStateChange) so the
 // synchronous getCurrentUser() in the AuthProvider contract is satisfied.
 
 import { BaseAuthProvider } from './AuthProvider';
-import { getSupabaseClient } from '../supabaseClient';
 
 const NEEDS_SETUP =
-  'SupabaseAuthProvider is not configured. Set REACT_APP_SUPABASE_URL / ' +
-  'REACT_APP_SUPABASE_ANON_KEY and enable anonymous sign-ins. See supabase/SETUP.md.';
+  'SupabaseAuthProvider is not configured. Set the Supabase URL and anon key and ' +
+  'enable anonymous sign-ins. See docs/deploy-supabase.md.';
 
 function mapUser(u) {
   if (!u) return null;
@@ -23,7 +22,7 @@ function mapUser(u) {
 export class SupabaseAuthProvider extends BaseAuthProvider {
   constructor({ client = null } = {}) {
     super();
-    this.client = client || getSupabaseClient();
+    this.client = client; // the Backend's Supabase client
     this._user = null;
     this.listeners = new Set();
     if (this.client) {

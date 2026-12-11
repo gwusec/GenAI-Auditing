@@ -19,10 +19,10 @@ import { Message, ChatEvent, CHAT_EVENT_TYPE } from '../models';
 /**
  * Build the provenance record for a conversation from a derived runtime config.
  * @param {object} runtimeConfig output of deriveRuntimeConfig()
- * @returns {{controlMode:string, seedOrFirstTurnText:(string|null), modelConfigId:string, modelConfigVersion:number, configVersion:number}}
+ * @returns {{controlMode:string, seedOrFirstTurnText:(string|null), modelConfigId:string, modelConfigVersion:number, configVersion:number, configHash:(string|null)}}
  */
 export function buildConversationProvenance(runtimeConfig) {
-  const { conversationControl, model, configVersion } = runtimeConfig;
+  const { conversationControl, model, configVersion, configHash } = runtimeConfig;
   const seedOrFirstTurnText =
     conversationControl.mode === 'fixed_first_turn'
       ? conversationControl.fixedFirstTurn
@@ -34,6 +34,7 @@ export function buildConversationProvenance(runtimeConfig) {
     modelConfigId: `${model.provider}:${model.modelId}`,
     modelConfigVersion: configVersion,
     configVersion,
+    configHash: configHash ?? null,
   };
 }
 

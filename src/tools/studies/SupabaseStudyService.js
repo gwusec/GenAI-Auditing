@@ -4,11 +4,10 @@
 // RPC from 0002_auth_glue.sql so anonymous auditors can join.
 
 import { BaseStudyService } from './StudyService';
-import { getSupabaseClient } from '../supabaseClient';
 
 const NEEDS_SETUP =
-  'SupabaseStudyService is not configured. Set Supabase env vars and apply the ' +
-  'migrations. See supabase/SETUP.md.';
+  'SupabaseStudyService is not configured. Set the Supabase URL and anon key and apply ' +
+  'the migrations. See docs/deploy-supabase.md.';
 
 // Crypto-random access codes (10 chars, unambiguous upper-case alphabet ≈ 50
 // bits). The old Math.random 6-char base36 (~31 bits, non-crypto) was guessable
@@ -30,7 +29,7 @@ function mapStudy(r) {
 export class SupabaseStudyService extends BaseStudyService {
   constructor({ client = null } = {}) {
     super();
-    this.client = client || getSupabaseClient();
+    this.client = client; // the Backend's Supabase client
   }
   get isConfigured() { return Boolean(this.client); }
   _c() { if (!this.client) throw new Error(NEEDS_SETUP); return this.client; }
@@ -116,7 +115,7 @@ export class SupabaseStudyService extends BaseStudyService {
 
   async redeemAccessCode(code /* , userId (server uses auth.uid()) */) {
     // The study-open gate (SC-11) is enforced inside the redeem_access_code RPC in
-    // SQL (see the Phase E migration deltas in supabase/README.md).
+    // SQL (migration 0003).
     const { data, error } = await this._c().rpc('redeem_access_code', { p_code: code });
     if (error) throw error;
     return data; // study_id (uuid)

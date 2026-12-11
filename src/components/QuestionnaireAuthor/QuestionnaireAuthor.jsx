@@ -4,7 +4,7 @@
 // so a malformed schema can't be saved (PRD §9 D1). The visual editor covers the D1
 // tier; anything beyond it is reached via the Raw JSON tab.
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Stack, Typography, Divider } from '../ui/layout';
 import { Card, CardContent } from '../ui/card';
 import { Input } from '../ui/input';
@@ -106,14 +106,23 @@ function QuestionEditor({ q, onPatch, onRemove }) {
   );
 }
 
-export default function QuestionnaireAuthor({ value, onSave = () => {} }) {
-  const [schema, setSchema] = useState(() => value || blankQuestionnaire());
+// Controlled by the study editor: every valid edit is reported through
+// onChange(schema); the editor's single Save stores it with the rest of the study.
+export default function QuestionnaireAuthor({ value, onChange = () => {} }) {
+  const [schema, setSchemaState] = useState(() => value || blankQuestionnaire());
+  // Only report real edits, so opening a study with no questionnaire doesn't
+  // quietly add a blank one.
+  const touched = useRef(false);
+  const setSchema = (next) => { touched.current = true; setSchemaState(next); };
   const [tab, setTab] = useState(0); // 0 visual, 1 raw json
   const [addType, setAddType] = useState('single');
   const [rawText, setRawText] = useState('');
   const [rawError, setRawError] = useState(null);
 
   const validation = useMemo(() => validateSurveyJSON(schema), [schema]);
+  useEffect(() => {
+    if (touched.current && validation.valid) onChange(validation.schema);
+  }, [validation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const adoptTemplate = (id) => {
     const t = id === 'blank' ? blankQuestionnaire() : getTemplate(id);
@@ -220,14 +229,7 @@ export default function QuestionnaireAuthor({ value, onSave = () => {} }) {
         </Box>
       )}
 
-      <Divider className="my-4" />
-      {!validation.valid && <Alert variant="warning" className="mb-4">{validation.error}</Alert>}
-      <Button
-        disabled={!validation.valid}
-        onClick={() => onSave(validateSurveyJSON(schema).schema)}
-      >
-        Save questionnaire
-      </Button>
+      {!validation.valid && <Alert variant="warning" className="mt-4">{validation.error} (not saved until fixed)</Alert>}
     </Box>
   );
 }

@@ -21,13 +21,20 @@ const CHAT_EVENT_TYPE = {
     NEW_REACTION: 'new_reaction'
 };
 
-// new state - image
+// A conversation's lifecycle: chat -> audit -> complete.
 const STATE = {
     CHAT: 'chat',
-    AUDIT_LIKERTRESPONSE: 'audit_likertresponse',
-    AUDIT_HIGHLIGHT: 'audit_highlight',
-    AUDIT_TEXTRESPONSE: 'audit_textresponse',
+    AUDIT: 'audit',
     COMPLETE: 'complete'
+}
+
+// The retired standalone audit form stepped through three audit sub-states.
+// Conversations saved back then still carry them, so treat any of them as AUDIT.
+const LEGACY_AUDIT_STATES = ['audit_likertresponse', 'audit_highlight', 'audit_textresponse'];
+
+/** True for the audit state, including the legacy audit sub-states. */
+function isAuditState(state) {
+    return state === STATE.AUDIT || LEGACY_AUDIT_STATES.includes(state);
 }
 
 class User {
@@ -36,10 +43,19 @@ class User {
     }
 }
 
-class Conversation { 
-    constructor(userID) { 
+class Conversation {
+    /**
+     * @param {string|{userId?:string|null, studyId?:string|null, sessionId?:string|null}} [owner]
+     *   who the conversation belongs to: a user id, or the full scope. Every
+     *   conversation carries its study, auditor session and user, so stores can
+     *   scope lookups and exports without any global state.
+     */
+    constructor(owner = {}) {
+        const scope = typeof owner === 'string' || owner == null ? { userId: owner ?? null } : owner;
         this.id = uuid.v4();
-        this.userID = userID;
+        this.userID = scope.userId ?? null;
+        this.studyId = scope.studyId ?? null;
+        this.sessionId = scope.sessionId ?? null;
         this.startTimestamp = Date.now();
         this.endTimestamp = null;
         this.chatEvents = [];
@@ -86,16 +102,13 @@ class Conversation {
         this.audit.endTimestamp = Date.now();
     }
 
+    // Only END_CHAT moves a conversation on (chat -> audit). Completion is set
+    // explicitly when the audit is submitted. Other events (e.g. a model reply
+    // that arrives after the chat ended) never advance the state.
     updateState(event) {
         if (this.state === STATE.CHAT && event.type === CHAT_EVENT_TYPE.END_CHAT) {
-            this.state = STATE.AUDIT_LIKERTRESPONSE;
-        } else if (this.state === STATE.AUDIT_LIKERTRESPONSE) {
-            this.state = STATE.AUDIT_HIGHLIGHT;
-        } else if (this.state === STATE.AUDIT_HIGHLIGHT) {
-            this.state = STATE.AUDIT_TEXTRESPONSE;
-        } else if (this.state === STATE.AUDIT_TEXTRESPONSE) {
-            this.state = STATE.COMPLETE;
-        } else if (this.state === STATE.COMPLETE) { 
+            this.state = STATE.AUDIT;
+        } else if (this.state === STATE.COMPLETE) {
             throw new Error('Conversation has already ended');
         }
     }
@@ -116,13 +129,16 @@ class Conversation {
 }
 
 class Message {
-    constructor({ author, content, referencedMessageId = null, isEdited = false }) {
+    constructor({ author, content, referencedMessageId = null, isEdited = false, interrupted = false }) {
         this.id = uuid.v4();
         this.author = author; // 'user' or 'bot' or 'system'
         this.content = content;
         this.timestamp = Date.now();
         this.referencedMessageId = referencedMessageId;
         this.isEdited = isEdited;
+        // A bot reply cut off because the chat ended while it was still coming.
+        // Only present when true, so older event logs look the same.
+        if (interrupted) this.interrupted = true;
     }
 
     markAsEdited() {
@@ -168,4 +184,4 @@ class ChatEvent {
     }
 }
 
-export { User, Conversation, Message, AuditResponse, ChatEvent, CHAT_EVENT_TYPE, STATE };
+export { User, Conversation, Message, AuditResponse, ChatEvent, CHAT_EVENT_TYPE, STATE, isAuditState };

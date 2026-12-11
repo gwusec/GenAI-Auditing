@@ -7,8 +7,9 @@ import { Label } from '../components/ui/label';
 import { Alert } from '../components/ui/alert';
 import { Card } from '../components/ui/card';
 import { useFeature0 } from './Feature0Context';
+import { useNavigate } from '../router';
 
-// Read a join-by-link code from the URL: ?code=ABC123 (no router needed).
+// Read a join-by-link code from the URL: /join?code=ABC123.
 function codeFromUrl() {
   if (typeof window === 'undefined') return '';
   try {
@@ -19,6 +20,7 @@ function codeFromUrl() {
 
 export default function AuditorJoin({ onJoined }) {
   const { joinWithCode } = useFeature0();
+  const navigate = useNavigate();
   const [code, setCode] = useState(() => codeFromUrl());
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -35,6 +37,7 @@ export default function AuditorJoin({ onJoined }) {
     try {
       const studyId = await joinWithCode(code.trim());
       if (onJoined) onJoined(studyId);
+      else navigate(`/study/${studyId}`);
     } catch (err) {
       setError(err.message || 'Could not join with that code');
     } finally {

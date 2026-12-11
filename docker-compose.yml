@@ -1,40 +1,86 @@
-# docker-compose.yml — turnkey single-command run:  docker compose up --build
-# Serves the app + relay on http://localhost:3000
+# TRAILS (the app + its relay) from one image. Pick the backend with a profile:
+#
+#   docker compose --profile local up -d --build      # data stays in each browser
+#   docker compose --profile supabase up -d --build   # shared Supabase database
+#
+# or put COMPOSE_PROFILES=local (or supabase) in .env and run
+# `docker compose up -d --build`. Settings come from the .env next to this file
+# (see .env.example) and take effect when the container starts: after changing
+# one, run the same command again; no rebuild needed.
+#
+# The app is on http://localhost:3030 (TRAILS_PORT). Guides: docs/deploy-local.md,
+# docs/deploy-supabase.md.
+
+x-trails: &trails
+  build: .
+  image: trails
+  ports:
+    - "${TRAILS_PORT:-3030}:3000"
+  # Lets the relay reach a model server on this machine (e.g. Ollama) at
+  # host.docker.internal, on Linux too.
+  extra_hosts:
+    - host.docker.internal:host-gateway
+  restart: unless-stopped
+
+# Relay settings, passed through from .env (empty = the relay's default).
+x-relay-env: &relay-env
+  NODE_ENV: production
+  # Model servers studies may use (comma-separated). Default: Ollama on this machine.
+  OLLAMA_URLS: ${OLLAMA_URLS:-}
+  VLLM_URLS: ${VLLM_URLS:-}
+  ALLOW_OLLAMA_PULL: ${ALLOW_OLLAMA_PULL:-}
+  # Offer OpenAI / Anthropic / Gemini / vLLM in the study editor.
+  COMMERCIAL_CONNECTORS: ${COMMERCIAL_CONNECTORS:-true}
+  # Provider API keys: server-side only, never sent to a browser.
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  COHERE_API_KEY: ${COHERE_API_KEY:-}
+  VLLM_API_KEY: ${VLLM_API_KEY:-}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+  ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+  GEMINI_BASE_URL: ${GEMINI_BASE_URL:-}
+  COHERE_BASE_URL: ${COHERE_BASE_URL:-}
+  ALLOW_CLIENT_API_KEYS: ${ALLOW_CLIENT_API_KEYS:-}
+  # Network
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+  TRUST_PROXY: ${TRUST_PROXY:-}
+  CSP_MODE: ${CSP_MODE:-}
+  CSP_CONNECT_SRC: ${CSP_CONNECT_SRC:-}
+  # Limits
+  BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-}
+  REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-}
+  OLLAMA_TEST_TIMEOUT_MS: ${OLLAMA_TEST_TIMEOUT_MS:-}
+  CHAT_RATE_LIMIT_WINDOW_MS: ${CHAT_RATE_LIMIT_WINDOW_MS:-}
+  CHAT_RATE_LIMIT_MAX: ${CHAT_RATE_LIMIT_MAX:-}
+  SETUP_RATE_LIMIT_WINDOW_MS: ${SETUP_RATE_LIMIT_WINDOW_MS:-}
+  SETUP_RATE_LIMIT_MAX: ${SETUP_RATE_LIMIT_MAX:-}
+  MAX_CHAT_REQUESTS_PER_USER: ${MAX_CHAT_REQUESTS_PER_USER:-}
+  SESSION_RATE_WINDOW_MS: ${SESSION_RATE_WINDOW_MS:-}
+  MAX_TOKENS_CAP: ${MAX_TOKENS_CAP:-}
+  MAX_CHAT_MESSAGES: ${MAX_CHAT_MESSAGES:-}
+
 services:
-  chatbot:
-    build:
-      context: .
-      dockerfile: dockerfile
-      args:
-        # Feature 0 (investigator studies / config / auditor join) on by default.
-        REACT_APP_FEATURE0: "on"
-        # Optional Supabase backend — values come from the .env next to this file.
-        # Blank = keep the local mock/IndexedDB backend.
-        REACT_APP_SUPABASE_URL: ${REACT_APP_SUPABASE_URL:-}
-        REACT_APP_SUPABASE_ANON_KEY: ${REACT_APP_SUPABASE_ANON_KEY:-}
-        REACT_APP_AUTH: ${REACT_APP_AUTH:-}
-        REACT_APP_STUDIES: ${REACT_APP_STUDIES:-}
-        REACT_APP_SESSIONS: ${REACT_APP_SESSIONS:-}
-        REACT_APP_PERSISTENCE: ${REACT_APP_PERSISTENCE:-}
-    image: chatbot:osf
-    ports:
-      # Host 3030 → container 3000 (host 3000 is often already in use).
-      - "3030:3000"
+  # Local backend: accounts, studies and data stay in each browser (one machine,
+  # e.g. a lab computer). No sign-in checks, so keep it on a trusted network if
+  # provider keys are set.
+  trails:
+    <<: *trails
+    profiles: [local]
     environment:
-      NODE_ENV: production
-      # Self-host: the relay is trusted and is meant to reach a local/LAN model
-      # server (Ollama/vLLM), so don't block private/local endpoints.
-      ALLOW_PRIVATE_OLLAMA_URLS: "true"
-      ALLOW_PRIVATE_API_URLS: "true"
-      # Provider API keys (server-side only, MOD-1). Put values in a `.env` next
-      # to this file or export them; empty values are ignored by the relay.
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      COHERE_API_KEY: ${COHERE_API_KEY:-}
-      VLLM_API_KEY: ${VLLM_API_KEY:-}
-    # Lets the relay reach a model running on the host (e.g. Ollama at
-    # host.docker.internal:11434 — the default model config in src/index.js).
-    extra_hosts:
-      - host.docker.internal:host-gateway
-    restart: unless-stopped
+      <<: *relay-env
+      TRAILS_BACKEND: local
+
+  # Supabase backend: a shared database for studies with many participants.
+  # Needs SUPABASE_URL and SUPABASE_ANON_KEY (and the migrations applied; see
+  # docs/deploy-supabase.md). The relay checks every caller's sign-in.
+  trails-supabase:
+    <<: *trails
+    profiles: [supabase]
+    environment:
+      <<: *relay-env
+      TRAILS_BACKEND: supabase
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+      # Only when browsers reach Supabase at a different address than the relay does.
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-}

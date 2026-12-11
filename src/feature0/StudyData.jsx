@@ -1,8 +1,7 @@
 // StudyData — investigator data view for one study (DASH-1/2/3 + export). Reads
-// the study's conversations from the configured store (Supabase scopes by study
-// via RLS; local returns this browser's conversations), shows summary aggregates
-// and a per-conversation list, and downloads tidy/long CSV or JSON built from the
-// same projection (src/tools/export).
+// exactly this study's conversations from the Backend's store, shows summary
+// aggregates and a per-conversation list, and downloads tidy/long CSV or JSON
+// built from the same projection (src/tools/export).
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Box, Typography, Stack, Divider, Grid } from '../components/ui/layout';
@@ -15,8 +14,10 @@ import { Spinner } from '../components/ui/spinner';
 import {
   ArrowBack as ArrowBackIcon, Download as DownloadIcon, Refresh as RefreshIcon, Close,
 } from '../components/ui/icons';
-import { getConversationStore } from '../tools/stores';
-import { buildStudyExport, toTidyRows, summarizeRows } from '../tools/export';
+import { useBackend } from '../backend/TrailsContext';
+import { useFeature0 } from './Feature0Context';
+import { useNavigate } from '../router';
+import { buildStudyExport, toTidyRows, summarizeRows, isObservation } from '../tools/export';
 
 function download(filename, text, mime) {
   const blob = new Blob([text], { type: mime });
@@ -32,38 +33,55 @@ function download(filename, text, mime) {
 
 const slug = (s) => (s || 'study').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-export default function StudyData({ study, onBack }) {
-  const [conversations, setConversations] = useState([]);
+export default function StudyData({ studyId }) {
+  const backend = useBackend();
+  const { user } = useFeature0();
+  const navigate = useNavigate();
+  const onBack = () => navigate('/');
+  const [study, setStudy] = useState({ id: studyId, title: '' });
+  const [all, setAll] = useState([]);
+  // Investigators' own preview runs are kept out of the data unless asked for.
+  const [includePreviews, setIncludePreviews] = useState(false);
+  // Local mode only: conversations saved in this browser before conversations
+  // recorded their study. They can't be attributed, so they're offered separately.
+  const [unlinked, setUnlinked] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const store = getConversationStore();
-      try { store.studyId = study.id; } catch (_) { /* some stores freeze props */ }
-      let all = await store.getAllConversations();
-      // Best-effort study scoping for stores that don't filter server-side.
-      const scoped = all.filter((c) => !c.studyId || c.studyId === study.id);
-      setConversations(scoped.length ? scoped : all);
+      const loaded = await backend.studies.getStudy(studyId, user.id);
+      if (!loaded) throw new Error('This study was not found, or you do not have access to it.');
+      setStudy(loaded);
+      const store = backend.conversations;
+      setAll(await store.listConversations({ studyId }));
+      setUnlinked(backend.kind === 'local' ? await store.listConversations({ studyId: null }) : []);
     } catch (err) {
       setError(err.message || 'Could not load conversations for this study.');
-      setConversations([]);
+      setAll([]);
     } finally {
       setLoading(false);
     }
-  }, [study.id]);
+  }, [backend, studyId, user.id]);
 
   useEffect(() => { load(); }, [load]);
+
+  const investigatorIds = useMemo(() => new Set([study.ownerId, user.id].filter(Boolean)), [study.ownerId, user.id]);
+  const previewCount = useMemo(() => all.filter((c) => investigatorIds.has(c.userID)).length, [all, investigatorIds]);
+  const conversations = useMemo(
+    () => (includePreviews ? all : all.filter((c) => !investigatorIds.has(c.userID))),
+    [all, includePreviews, investigatorIds],
+  );
 
   const rows = useMemo(() => toTidyRows(conversations), [conversations]);
   const summary = useMemo(() => summarizeRows(rows), [rows]);
 
-  const doExport = (kind) => {
-    const { csv, json } = buildStudyExport(conversations);
+  const doExport = (kind, list = conversations, name = slug(study.title)) => {
+    const { csv, json } = buildStudyExport(list);
     const stamp = new Date().toISOString().slice(0, 10);
-    if (kind === 'csv') download(`${slug(study.title)}-${stamp}.csv`, csv, 'text/csv;charset=utf-8');
-    else download(`${slug(study.title)}-${stamp}.json`, json, 'application/json');
+    if (kind === 'csv') download(`${name}-${stamp}.csv`, csv, 'text/csv;charset=utf-8');
+    else download(`${name}-${stamp}.json`, json, 'application/json');
   };
 
   return (
@@ -82,8 +100,9 @@ export default function StudyData({ study, onBack }) {
 
         <Typography variant="h5" className="mb-1 font-bold">{study.title}</Typography>
         <Typography variant="body2" color="text.secondary" className="mb-6">
-          Collected data — one CSV/JSON row per observation (reaction, highlight, or questionnaire answer),
-          each carrying the study-condition provenance.
+          Collected data — the CSV/JSON has a row per conversation, per message and chat event, and per
+          observation (reaction, highlight, or questionnaire answer), each carrying the study-condition provenance.
+          The config hash on each row tells data collected under different versions of the study config apart.
         </Typography>
 
         {error && (
@@ -97,13 +116,33 @@ export default function StudyData({ study, onBack }) {
           </Alert>
         )}
 
+        {!loading && previewCount > 0 && (
+          <label className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
+            <input type="checkbox" checked={includePreviews} onChange={(e) => setIncludePreviews(e.target.checked)} />
+            Include your own preview runs ({previewCount})
+          </label>
+        )}
+
+        {!loading && unlinked.length > 0 && (
+          <Alert variant="info" className="mb-4">
+            <AlertDescription>
+              This browser also holds {unlinked.length} older conversation{unlinked.length === 1 ? '' : 's'} saved
+              before conversations recorded their study, so {unlinked.length === 1 ? "it isn't" : "they aren't"} included above.{' '}
+              <button type="button" className="font-medium underline" onClick={() => doExport('json', unlinked, 'unlinked-conversations')}>
+                Download them (JSON)
+              </button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {loading ? (
           <Box className="flex justify-center py-12"><Spinner size={40} /></Box>
         ) : (
           <>
             <Grid container spacing={2} className="mb-6">
               {[
-                ['Conversations', summary.conversationCount],
+                // Every listed conversation, including ones with no observations yet.
+                ['Conversations', conversations.length],
                 ['Observations', summary.observationCount],
                 ['Highlights', summary.highlightCount],
                 ['Text answers', summary.textResponseCount],
@@ -165,7 +204,7 @@ export default function StudyData({ study, onBack }) {
                   </TableHeader>
                   <TableBody>
                     {conversations.map((c) => {
-                      const obs = rows.filter((r) => r.conversation_id === c.id).length;
+                      const obs = rows.filter((r) => r.conversation_id === c.id && isObservation(r)).length;
                       return (
                         <TableRow key={c.id}>
                           <TableCell className="font-mono text-xs">{String(c.id).slice(0, 8)}</TableCell>

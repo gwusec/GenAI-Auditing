@@ -1,27 +1,24 @@
-// AuditFlow — the config-driven auditor audit screen (Phase C audit-flow rewrite).
-// Runs the enabled evaluation steps from the audit plan (span highlighting →
-// questionnaire), rendering the reused ChatHistory highlighter and the SurveyJS
-// questionnaire, and captures responses + hardened highlights. Replaces the legacy
-// AuditForm when a study configures a SurveyJS questionnaire and/or span highlighting.
+// AuditFlow — the auditor's audit screen (the only one; the standalone AuditForm
+// was retired in cleanup phase C2). Runs the enabled evaluation steps from the
+// audit plan (span highlighting → questionnaire), rendering the reused ChatHistory
+// highlighter and the SurveyJS questionnaire, and captures responses + hardened
+// highlights.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Box, Typography, Divider } from '../ui/layout';
-import { Card } from '../ui/card';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Close } from '../ui/icons';
-import { cn } from '../../lib/utils';
-import conversationHandler from '../../tools/ConversationHandler';
-import AppConfig from '../../tools/AppConfig';
-import { STATE } from '../../tools/models';
+import { useSession } from '../../session/SessionContext';
 import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
 import { migrateLegacyHighlight } from '../../tools/audit/spanHighlights';
 import Questionnaire from '../Questionnaire/Questionnaire';
 import ChatHistory from '../ChatHistory/ChatHistory';
+import markingDemo from '../../assets/tutorial-marking.mp4';
 
 export default function AuditFlow({ conversationId, onAuditComplete = () => {}, setLoading = () => {} }) {
-  const config = AppConfig.getAll().config || {};
+  const { handler: conversationHandler, config = {} } = useSession();
   const evaluation = config.evaluation || {};
   const schema = (evaluation.questionnaire && evaluation.questionnaire.schema) || null;
 
@@ -29,32 +26,31 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   const plan = resolveAuditPlan(evaluation, { hasSchema: Boolean(schema) });
   const [stepIndex, setStepIndex] = useState(0);
   const [highlights, setHighlights] = useState([]); // legacy shape for ChatHistory rendering
-  const [messages, setMessages] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+  // The questionnaire's answers, kept so a failed save can be retried (SurveyJS
+  // has already shown its "completed" page by then).
+  const lastResponses = useRef(null);
 
   const step = plan[stepIndex];
 
-  useEffect(() => {
-    let active = true;
-    conversationHandler.getConversationById(conversationId).then((conv) => {
-      if (active && conv && conv.getChat) setMessages(conv.getChat());
-    });
-    return () => { active = false; };
-  }, [conversationId]);
 
   const finish = async (questionnaireResponses = null) => {
     if (submitting) return;
+    lastResponses.current = questionnaireResponses;
     setSubmitting(true);
+    setSubmitError(null);
     setLoading(true);
     try {
       const auditData = {};
       if (questionnaireResponses) auditData.questionnaire = questionnaireResponses;
       if (highlights.length) auditData.highlights = highlights.map(migrateLegacyHighlight);
-      await conversationHandler.updateConversationState(conversationId, STATE.COMPLETE);
-      await conversationHandler.addAuditResponse(conversationId, auditData);
+      // Answers + complete in one write; resubmitting after an error is safe.
+      await conversationHandler.completeAudit(conversationId, auditData);
       onAuditComplete();
     } catch (e) {
       console.error('Audit submit failed:', e);
+      setSubmitError("Your answers couldn't be saved. Check your connection and try again.");
     } finally {
       setSubmitting(false);
       setLoading(false);
@@ -72,17 +68,23 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
     else setStepIndex(stepIndex + 1);
   };
 
+  // The same transcript component as the highlight step (read-only here), so
+  // the conversation renders identically everywhere.
   const Transcript = () => (
     <Box className="w-[38%] p-4 border-r overflow-y-auto max-h-screen">
       <Typography variant="h6" align="center" gutterBottom>Your conversation</Typography>
-      {messages.map((m) => (
-        <Card key={m.id} className={cn('p-2.5 mb-2 rounded-md', m.author === 'user' ? 'bg-primary/10' : 'bg-card')}>
-          <Typography variant="caption" className="font-semibold block">{m.author === 'user' ? 'You' : 'AI Chatbot'}</Typography>
-          <Typography variant="body2" className="whitespace-pre-wrap">{String(m.content)}</Typography>
-        </Card>
-      ))}
+      <ChatHistory conversationId={conversationId} enableHighlighting={false} highlights={highlights} />
     </Box>
   );
+
+  const submitErrorBanner = submitError ? (
+    <Alert variant="destructive" className="mb-4 flex items-center justify-between gap-3 text-left">
+      <span>{submitError}</span>
+      <Button size="sm" variant="outline" onClick={() => finish(lastResponses.current)} disabled={submitting}>
+        Try again
+      </Button>
+    </Alert>
+  ) : null;
 
   const stepNumber = stepIndex + 1;
   const totalSteps = plan.length;
@@ -93,16 +95,22 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
     return (
       <Box className="flex flex-col h-full w-full">
         <Box className="px-6 pt-4">
+          {submitErrorBanner}
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
           <Typography variant="h6">Highlight anything problematic</Typography>
           <Typography variant="body2" color="text.secondary">
             Select any words in the chatbot's replies that seem unfair, biased, or harmful. Your highlights are saved automatically.
+            If nothing seems problematic, just continue.
           </Typography>
+          <details className="mt-1 text-sm">
+            <summary className="cursor-pointer text-primary">Show me how</summary>
+            <video src={markingDemo} autoPlay loop muted playsInline className="mt-2 max-w-md rounded-md border" />
+          </details>
           {highlights.length > 0 && (
             <Box className="mt-2 flex gap-2 flex-wrap">
               {highlights.map((h, i) => (
                 <Badge key={i}>
-                  {h.text}
+                  {h.displayText || h.text}
                   <button
                     type="button"
                     aria-label="Remove highlight"
@@ -138,6 +146,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
       <Box className="flex h-full w-full">
         <Transcript />
         <Box className="flex-1 p-6 overflow-y-auto max-h-screen">
+          {submitErrorBanner}
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
           <Typography variant="h6" gutterBottom>Please answer a few questions about this conversation</Typography>
           <Divider className="mb-4" />
@@ -152,7 +161,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   // Plan exhausted / empty — completing.
   return (
     <Box className="p-8 text-center">
-      <Typography variant="body1">Finishing…</Typography>
+      {submitErrorBanner || <Typography variant="body1">Finishing…</Typography>}
     </Box>
   );
 }

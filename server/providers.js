@@ -1,0 +1,311 @@
+// Model-provider calls for the relay.
+//
+// resolveTarget() turns a request's `relay` description into a concrete target,
+// choosing the server ONLY from the operator's configuration (config.js):
+// cloud providers use their configured base URL, Ollama/vLLM servers must be on
+// OLLAMA_URLS / VLLM_URLS. The rest of this file builds each provider's request
+// and reads its reply, streamed or not.
+
+const axios = require('axios');
+const { StringDecoder } = require('string_decoder');
+const { normalizeServerUrl } = require('./config');
+
+// Never follow redirects: a configured model server has no reason to redirect,
+// and following one could carry the API-key header to a different host.
+const http = axios.create({ maxRedirects: 0 });
+
+const CLOUD_PROVIDERS = ['openai', 'anthropic', 'gemini', 'cohere'];
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@+/-]{0,199}$/;
+
+/** An error with an HTTP status and a message that is safe to show the user. */
+class RelayError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = 'RelayError';
+    this.status = status;
+  }
+}
+
+function checkModelId(model, { allowSlash = true } = {}) {
+  if (typeof model !== 'string' || !MODEL_ID.test(model) || model.includes('..') || (!allowSlash && model.includes('/'))) {
+    throw new RelayError(400, 'That model name contains characters the relay does not accept.');
+  }
+  return model;
+}
+
+function shown(value) {
+  return String(value).slice(0, 120);
+}
+
+function pickServer(list, requested, { what, envVar }) {
+  if (list.length === 0) throw new RelayError(400, `No ${what} server is configured on this relay. Ask whoever runs TRAILS to set ${envVar}.`);
+  if (requested === undefined || requested === null || requested === '') return list[0];
+  const url = normalizeServerUrl(requested);
+  if (!url || !list.includes(url)) {
+    throw new RelayError(400, `The ${what} server "${shown(requested)}" isn't on this relay's allowed list. `
+      + `Ask whoever runs TRAILS to add it to ${envVar}.`);
+  }
+  return url;
+}
+
+const pickOllamaServer = (config, requested) =>
+  pickServer(config.ollamaUrls, requested, { what: 'Ollama', envVar: 'OLLAMA_URLS' });
+const pickVllmServer = (config, requested) =>
+  pickServer(config.vllmUrls, requested, { what: 'vLLM', envVar: 'VLLM_URLS' });
+
+/**
+ * @returns {{kind:'ollama', url:string, model:string}
+ *         | {kind:'api', format:string, provider:string, baseUrl:string, apiKey:string, model:string}}
+ * @throws {RelayError}
+ */
+function resolveTarget(relay, config, { requireModel = true } = {}) {
+  if (!relay || typeof relay !== 'object') throw new RelayError(400, 'Missing relay configuration.');
+
+  if (relay.backend === 'ollama') {
+    const model = checkModelId(relay.ollamaModel || 'llama3.1');
+    return { kind: 'ollama', url: pickOllamaServer(config, relay.ollamaUrl), model };
+  }
+
+  if (relay.backend === 'api') {
+    const { provider, model } = relay;
+    if (!model && requireModel) throw new RelayError(400, 'No model id provided.');
+    if (provider === 'vllm') {
+      return {
+        kind: 'api', format: 'openai', provider: 'vllm',
+        baseUrl: pickVllmServer(config, relay.baseUrl), apiKey: config.vllmApiKey, model: model ? checkModelId(model) : null,
+      };
+    }
+    if (!CLOUD_PROVIDERS.includes(provider)) throw new RelayError(400, `Unsupported provider: ${shown(provider)}`);
+    if (model) checkModelId(model, { allowSlash: provider !== 'gemini' });
+    const p = config.providers[provider];
+    // A browser-supplied key is only a fallback (hosted BYO-key demo), and it can
+    // only ever go to the provider's configured address.
+    const clientKey = config.allowClientApiKeys && typeof relay.apiKey === 'string' ? relay.apiKey.trim() : '';
+    const apiKey = p.apiKey || clientKey;
+    if (!apiKey) {
+      throw new RelayError(400, `No server-side API key is configured for ${provider}. `
+        + `Set ${p.keyEnv} in the relay environment (see .env.example) and restart.`);
+    }
+    return { kind: 'api', format: provider, provider, baseUrl: p.baseUrl, apiKey, model: model || null };
+  }
+
+  if (relay.backend === 'webllm') throw new RelayError(400, 'WebLLM models run in the browser, not through the relay.');
+  throw new RelayError(400, `Unsupported backend: ${shown(relay.backend)}`);
+}
+
+function headersFor(target) {
+  const h = { 'Content-Type': 'application/json' };
+  if (target.kind === 'ollama') return h;
+  switch (target.format) {
+    case 'openai':
+      if (target.apiKey) h.Authorization = `Bearer ${target.apiKey}`;
+      break;
+    case 'anthropic':
+      h['x-api-key'] = target.apiKey;
+      h['anthropic-version'] = '2023-06-01';
+      break;
+    case 'cohere':
+      h.Authorization = `Bearer ${target.apiKey}`;
+      break;
+    case 'gemini':
+      // Header, not ?key=: keeps the key out of URLs and any URL logging.
+      h['x-goog-api-key'] = target.apiKey;
+      break;
+    default:
+      break;
+  }
+  return h;
+}
+
+/** `messages` must start with the (single) system message; see relayHelpers.ensureSystemMessage. */
+function buildChatRequest(target, messages, decoding, { stream }) {
+  const systemText = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const turns = messages.filter((m) => m.role !== 'system');
+  const headers = headersFor(target);
+  const topP = decoding.topP;
+
+  if (target.kind === 'ollama') {
+    return {
+      url: `${target.url}/api/chat`, headers,
+      body: {
+        model: target.model, messages, stream,
+        options: { temperature: decoding.temperature, num_predict: decoding.maxTokens, ...(topP !== undefined ? { top_p: topP } : {}) },
+      },
+    };
+  }
+
+  switch (target.format) {
+    case 'openai':
+      return {
+        url: `${target.baseUrl}/chat/completions`, headers,
+        body: {
+          model: target.model, messages, temperature: decoding.temperature, max_tokens: decoding.maxTokens,
+          ...(topP !== undefined ? { top_p: topP } : {}), ...(stream ? { stream: true } : {}),
+        },
+      };
+    case 'anthropic':
+      return {
+        url: `${target.baseUrl}/messages`, headers,
+        body: {
+          model: target.model, messages: turns, ...(systemText ? { system: systemText } : {}),
+          max_tokens: decoding.maxTokens, temperature: decoding.temperature, ...(topP !== undefined ? { top_p: topP } : {}),
+        },
+      };
+    case 'cohere': {
+      if (turns.length === 0) throw new RelayError(400, 'Invalid messages payload.');
+      return {
+        url: `${target.baseUrl}/chat`, headers,
+        body: {
+          model: target.model,
+          message: turns[turns.length - 1].content,
+          chat_history: turns.slice(0, -1).map((m) => ({ role: m.role === 'user' ? 'USER' : 'CHATBOT', message: m.content })),
+          ...(systemText ? { preamble: systemText } : {}),
+          temperature: decoding.temperature, max_tokens: decoding.maxTokens, ...(topP !== undefined ? { p: topP } : {}),
+        },
+      };
+    }
+    case 'gemini':
+      return {
+        url: `${target.baseUrl}/models/${encodeURIComponent(target.model)}:generateContent`, headers,
+        body: {
+          ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+          contents: turns.map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
+          generationConfig: {
+            temperature: decoding.temperature, maxOutputTokens: decoding.maxTokens, ...(topP !== undefined ? { topP } : {}),
+          },
+        },
+      };
+    default:
+      throw new RelayError(400, 'Unsupported provider.');
+  }
+}
+
+function readReply(target, data) {
+  let text;
+  try {
+    if (target.kind === 'ollama') text = data.message.content;
+    else if (target.format === 'openai') text = data.choices[0].message.content;
+    else if (target.format === 'anthropic') text = data.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    else if (target.format === 'cohere') text = data.text;
+    else if (target.format === 'gemini') text = data.candidates[0].content.parts.map((p) => p.text || '').join('');
+  } catch (_) {
+    text = undefined;
+  }
+  if (typeof text !== 'string') throw new RelayError(502, 'Unexpected response from the model provider.');
+  return text;
+}
+
+/** Ollama and OpenAI-compatible servers stream; other providers reply in one piece. */
+function canStream(target) {
+  return target.kind === 'ollama' || target.format === 'openai';
+}
+
+async function chatOnce(target, messages, decoding, { signal, timeoutMs }) {
+  const req = buildChatRequest(target, messages, decoding, { stream: false });
+  const res = await http.post(req.url, req.body, { headers: req.headers, signal, timeout: timeoutMs });
+  return readReply(target, res.data);
+}
+
+/**
+ * Consume a line-oriented upstream stream (Ollama NDJSON, OpenAI SSE) and call
+ * onDelta for each piece of text. Resolves when the model is done.
+ */
+function pumpLines(stream, parseLine, { signal, onDelta }) {
+  return new Promise((resolve, reject) => {
+    const decoder = new StringDecoder('utf8'); // multi-byte characters can straddle chunks
+    let buffer = '';
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      stream.destroy();
+      if (err) reject(err); else resolve();
+    };
+    const handle = (line) => {
+      const r = parseLine(line.trim());
+      if (!r) return false;
+      if (r.error) { finish(new RelayError(502, `The model server reported an error: ${shown(r.error)}`)); return true; }
+      if (r.delta) onDelta(r.delta);
+      if (r.done) { finish(); return true; }
+      return false;
+    };
+    stream.on('data', (chunk) => {
+      if (settled) return;
+      buffer += decoder.write(chunk);
+      let idx;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 1);
+        if (handle(line)) return;
+      }
+    });
+    stream.on('end', () => {
+      buffer += decoder.end();
+      if (buffer.trim()) handle(buffer);
+      finish();
+    });
+    stream.on('error', (e) => finish(e));
+    stream.on('close', () => finish(signal && signal.aborted ? new RelayError(499, 'Request aborted.') : null));
+  });
+}
+
+function parseOllamaLine(line) {
+  if (!line) return null;
+  let obj;
+  try { obj = JSON.parse(line); } catch (_) { return null; }
+  if (obj.error) return { error: obj.error };
+  return { delta: obj.message && obj.message.content, done: !!obj.done };
+}
+
+function parseOpenAiLine(line) {
+  if (!line.startsWith('data:')) return null;
+  const payload = line.slice(5).trim();
+  if (payload === '[DONE]') return { done: true };
+  let obj;
+  try { obj = JSON.parse(payload); } catch (_) { return null; }
+  if (obj.error) return { error: obj.error.message || obj.error };
+  const choice = obj.choices && obj.choices[0];
+  return { delta: choice && choice.delta && choice.delta.content };
+}
+
+/** Streams a reply: calls onStart once the upstream accepted the request, then onDelta per token. */
+async function chatStream(target, messages, decoding, { signal, timeoutMs, onStart, onDelta }) {
+  const req = buildChatRequest(target, messages, decoding, { stream: true });
+  const res = await http.post(req.url, req.body, { headers: req.headers, signal, timeout: timeoutMs, responseType: 'stream' });
+  onStart();
+  await pumpLines(res.data, target.kind === 'ollama' ? parseOllamaLine : parseOpenAiLine, { signal, onDelta });
+}
+
+async function listOllamaModels(url, { signal, timeoutMs }) {
+  const res = await http.get(`${url}/api/tags`, { signal, timeout: timeoutMs });
+  return res.data && Array.isArray(res.data.models) ? res.data.models : [];
+}
+
+async function listOpenAiModels(target, { signal, timeoutMs }) {
+  const res = await http.get(`${target.baseUrl}/models`, { headers: headersFor(target), signal, timeout: timeoutMs });
+  return res.data && Array.isArray(res.data.data) ? res.data.data.map((m) => m.id) : [];
+}
+
+/** Starts an Ollama model download; resolves with the NDJSON progress stream. */
+async function startOllamaPull(url, model, { signal, timeoutMs }) {
+  checkModelId(model);
+  const res = await http.post(`${url}/api/pull`, { name: model, stream: true }, { signal, timeout: timeoutMs, responseType: 'stream' });
+  return res.data;
+}
+
+module.exports = {
+  RelayError,
+  resolveTarget,
+  pickOllamaServer,
+  checkModelId,
+  canStream,
+  chatOnce,
+  chatStream,
+  pumpLines,
+  listOllamaModels,
+  listOpenAiModels,
+  startOllamaPull,
+  // exported for tests
+  buildChatRequest,
+  readReply,
+};

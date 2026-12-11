@@ -1,14 +1,11 @@
 import AuditLayout from "../layouts/AuditLayout";
-import conversationHandler from "../tools/ConversationHandler";
+import { useSession } from "../session/SessionContext";
 import React from "react";
 
 function AuditPage(
     {
         activeConversation,
         setIsLoading,
-        handleTutorialComplete,
-        surveyQuestions,
-        conversations,
         setConversations,
         setActiveConversation,
         setActiveConversationIndex,
@@ -16,10 +13,9 @@ function AuditPage(
         setError
     }
 ) {
+    const { handler: conversationHandler } = useSession();
     const handleAuditComplete = async () => {
         try {
-            const exportData = await conversationHandler.exportConversations(conversations);
-            console.log('Completed Conversation Export Data:', exportData);
             const existingConversations = await conversationHandler.getExistingConversations();
             const latestConversation = existingConversations[existingConversations.length - 1];
 
@@ -39,8 +35,6 @@ function AuditPage(
             activeConversation,
             handleAuditComplete,
             setIsLoading,
-            handleTutorialComplete,
-            surveyQuestions
         }} />
     )
 }

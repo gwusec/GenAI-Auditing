@@ -9,7 +9,6 @@ import {
   PROVIDERS,
   PUBLIC_PROVIDERS,
   availableProviders,
-  commercialConnectorsEnabled,
   REACTION_TYPES,
   LIFECYCLE_STATES,
   createDefaultStudyConfig,
@@ -46,35 +45,17 @@ describe('createDefaultStudyConfig', () => {
 });
 
 describe('connector gating (public vs self-hosted build)', () => {
-  const orig = process.env.REACT_APP_COMMERCIAL_CONNECTORS;
-  afterEach(() => {
-    if (orig === undefined) delete process.env.REACT_APP_COMMERCIAL_CONNECTORS;
-    else process.env.REACT_APP_COMMERCIAL_CONNECTORS = orig;
-  });
-
+  // The flag is parsed once into TrailsConfig.commercialConnectors (see
+  // config/trailsConfig tests); availableProviders takes the parsed value.
   test('public build exposes only the local/in-browser providers', () => {
-    delete process.env.REACT_APP_COMMERCIAL_CONNECTORS;
-    expect(commercialConnectorsEnabled()).toBe(false);
     expect(PUBLIC_PROVIDERS).toEqual(['ollama', 'webllm']);
     expect(availableProviders()).toEqual(['ollama', 'webllm']);
+    expect(availableProviders(false)).toEqual(['ollama', 'webllm']);
   });
 
-  test('self-hosted build (flag on) unlocks the commercial providers', () => {
-    process.env.REACT_APP_COMMERCIAL_CONNECTORS = 'true';
-    expect(commercialConnectorsEnabled()).toBe(true);
-    expect(availableProviders()).toEqual(PROVIDERS);
-    expect(availableProviders()).toContain('openai');
-  });
-
-  test('flag accepts on/1 truthy spellings, rejects others', () => {
-    for (const v of ['on', '1', 'TRUE']) {
-      process.env.REACT_APP_COMMERCIAL_CONNECTORS = v;
-      expect(commercialConnectorsEnabled()).toBe(true);
-    }
-    for (const v of ['', 'false', 'no', '0']) {
-      process.env.REACT_APP_COMMERCIAL_CONNECTORS = v;
-      expect(commercialConnectorsEnabled()).toBe(false);
-    }
+  test('self-hosted build unlocks the commercial providers', () => {
+    expect(availableProviders(true)).toEqual(PROVIDERS);
+    expect(availableProviders(true)).toContain('openai');
   });
 });
 

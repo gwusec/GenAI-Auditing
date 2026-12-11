@@ -9,7 +9,7 @@
 //
 // Session: {
 //   id, studyId, auditorId|null (null = anonymous), anonymous: boolean,
-//   configVersion,
+//   configVersion, configHash,
 //   expectedConversations, completedConversations,
 //   conversationIds: string[],
 //   status: 'in_progress' | 'complete',
@@ -21,7 +21,7 @@
 const NI = (m) => { throw new Error(`SessionService.${m}() not implemented`); };
 
 export class BaseSessionService {
-  async createSession() { return NI('createSession'); }            // (studyId, auditorId|null, {configVersion, expectedConversations, launchMetadata?}) -> Session
+  async createSession() { return NI('createSession'); }            // (studyId, auditorId|null, {configVersion, configHash, expectedConversations, launchMetadata?}) -> Session
   async getSession() { return NI('getSession'); }                  // (id) -> Session | null
   async recordConsent() { return NI('recordConsent'); }            // (id, {version}) -> Session
   async attachConversation() { return NI('attachConversation'); }  // (id, conversationId) -> Session

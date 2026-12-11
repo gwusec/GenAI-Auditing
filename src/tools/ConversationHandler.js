@@ -1,15 +1,31 @@
-// conversationhandler.js
+// ConversationHandler — drives one audit session's conversations: appends chat
+// events to the store, asks the model for replies, and derives the visible chat
+// and the model context from the event log. One instance per session (AuditSession
+// creates it); it holds its store, API client, scope and runtime config, so no
+// global state is involved.
 
-import apiClient from './APIClient';
 import { CHAT_EVENT_TYPE, STATE, ChatEvent, Message } from './models';
 import { EventEmitter } from 'events';
-import db from './db';
 import { applyConversationControl } from './studyConfig/conversationControl';
 import { makeReactionData } from './audit/reactions';
+import { isConversationClosedError } from './stores/ConversationStore';
 
-class ConversationHandler extends EventEmitter {
-    constructor() {
+export class ConversationHandler extends EventEmitter {
+    /**
+     * @param {object} options
+     * @param {import('./stores/ConversationStore').ConversationStore} options.store
+     * @param {object} [options.apiClient] from createApiClient()
+     * @param {import('./stores/ConversationStore').ConversationScope} [options.scope]
+     *   stamped on new conversations and used to find this session's existing ones
+     * @param {object} [options.config] runtime config (deriveRuntimeConfig); `llmRelay`
+     *   says which model to call
+     */
+    constructor({ store = null, apiClient = null, scope = {}, config = {} } = {}) {
         super();
+        this.store = store;
+        this.apiClient = apiClient;
+        this.scope = scope;
+        this.config = config || {};
         this.currentConversation = null;
         this.visibleMessages = [];
         this.contextMessages = [];
@@ -19,6 +35,9 @@ class ConversationHandler extends EventEmitter {
         // the accumulating text. This is UI-only — the committed NEW_BOT_MESSAGE
         // event still carries the full final content, so the event log stays clean.
         this.streamingContent = null;
+        // The model reply still coming, so ending the chat can stop it (stopReply).
+        this._replyController = null;
+        this._pendingReply = null;
     }
 
     // --- streaming reply state (UI subscribes via registerOnStreamingUpdated) ---
@@ -32,13 +51,15 @@ class ConversationHandler extends EventEmitter {
     unregisterOnStreamingUpdated(cb) { this.removeListener('streamingUpdated', cb); }
 
     // Send the current context to the model, streaming tokens into the transient
-    // buffer as they arrive. Returns the same {status, data} shape as the
-    // non-streaming path (and falls back to it automatically for non-streaming
-    // providers/errors — see APIClient.sendChatMessageStream).
-    async _streamReply() {
+    // buffer as they arrive. Returns {status, data}, {status: 'error400', error},
+    // or {status: 'aborted', partial} when `signal` stopped it.
+    async _streamReply(signal) {
         this._beginStreaming();
         try {
-            return await apiClient.sendChatMessageStream(this.contextMessages, {
+            return await this.apiClient.sendChatMessageStream(this.contextMessages, {
+                llmRelay: this.config.llmRelay,
+                pid: this.scope.userId ?? null,
+                signal,
                 onToken: (delta) => this._appendStreaming(delta),
                 // WebLLM surfaces in-browser model-load progress here (a status string
                 // to show in the transient bubble, or null to reset before tokens).
@@ -52,17 +73,58 @@ class ConversationHandler extends EventEmitter {
         }
     }
 
-    initialize(apiClient, db) {
-        this.apiClient = apiClient;
-        this.db = db;
+    // Ask the model to answer the latest user message (new or edited) and append
+    // its reply. If the chat ends while the reply is still coming (stopReply),
+    // the text that arrived is kept, marked as cut off.
+    async _reply(conversationId, referencedMessageId) {
+        const controller = new AbortController();
+        this._replyController = controller;
+        const run = (async () => {
+            const response = await this._streamReply(controller.signal);
+            if (response?.status === 'error400') {
+                this.lastApiError = response.error || null;
+                await this.addChatEvent(conversationId, new ChatEvent(CHAT_EVENT_TYPE.API_ERROR, null));
+                return;
+            }
+            let content;
+            let interrupted = false;
+            if (response?.status === 'aborted') {
+                if (!response.partial) return; // stopped before any text arrived
+                content = response.partial;
+                interrupted = true;
+            } else {
+                content = response?.data?.body?.message?.content;
+                if (!content) throw new Error('Invalid API response structure');
+            }
+            const message = new Message({ author: 'bot', content, referencedMessageId, interrupted });
+            await this.addChatEvent(conversationId, new ChatEvent(CHAT_EVENT_TYPE.NEW_BOT_MESSAGE, message));
+        })();
+        this._pendingReply = run;
+        try {
+            await run;
+        } catch (err) {
+            // The chat was ended elsewhere (e.g. another tab) while the reply was
+            // coming; the store refused the late reply, which is what we want.
+            if (!isConversationClosedError(err)) throw err;
+        } finally {
+            if (this._pendingReply === run) {
+                this._pendingReply = null;
+                this._replyController = null;
+            }
+        }
+    }
+
+    /** Stop the model reply that is still coming, if any, and wait until what arrived is saved. */
+    async stopReply() {
+        const pending = this._pendingReply;
+        if (!pending) return;
+        if (this._replyController) this._replyController.abort();
+        try { await pending; } catch (_) { /* the sender reports it */ }
     }
 
     async setActiveConversation(conversationId) {
-        this.currentConversation = await db.getConversationById(conversationId);
+        this.currentConversation = await this.store.getConversationById(conversationId);
         this.buildVisibleMessages(this.currentConversation);
-        // this.buildContext(this.currentConversation);
-        await this.updateConversationState(conversationId, this.currentConversation.state);
-        console.log('Active conversation set:', this.currentConversation);
         return this.currentConversation;
     }
 
@@ -70,16 +132,15 @@ class ConversationHandler extends EventEmitter {
         return this.currentConversation;
     }
 
-    // Optionally apply the study's conversation-control mode (Phase B): seed the
-    // fixed first bot turn / record seed framing + stamp provenance. `runtimeConfig`
-    // is the output of deriveRuntimeConfig(); when absent (plain app / no study), a
-    // conversation is created exactly as before. Seeding failures never block creation.
-    async createNewConversation(runtimeConfig = null) {
-        const conversation = await db.createConversation();
-        if (runtimeConfig && runtimeConfig.conversationControl) {
+    // Create a conversation in this session's scope and apply the study's
+    // conversation-control mode: seed the fixed first bot turn / record seed
+    // framing + stamp provenance. Seeding failures never block creation.
+    async createNewConversation() {
+        const conversation = await this.store.createConversation(this.scope);
+        if (this.config.conversationControl) {
             try {
-                applyConversationControl(conversation, runtimeConfig);
-                await db.updateConversation(conversation.id, conversation);
+                applyConversationControl(conversation, this.config);
+                await this.store.updateConversation(conversation.id, conversation);
             } catch (err) {
                 console.warn('Conversation-control seeding skipped:', err.message);
             }
@@ -88,19 +149,23 @@ class ConversationHandler extends EventEmitter {
     }
 
     async getConversationById(conversationId) {
-        return db.getConversationById(conversationId);
+        return this.store.getConversationById(conversationId);
     }
 
     // Phase C: append a turn-level reaction to a chatbot message (AUD-5 / EVAL-1).
     // Stored as a NEW_REACTION event so it shares the immutable event log and
     // survives resume. Returns the conversation's projected reactions.
     async addReaction(conversationId, reactionInput) {
-        const conversation = await db.getConversationById(conversationId);
+        const conversation = await this.store.getConversationById(conversationId);
         if (!conversation) throw new Error(`Conversation with ID ${conversationId} not found`);
+        // Reactions belong to the live chat; once it has ended they are frozen.
+        if (conversation.state && conversation.state !== STATE.CHAT) {
+            throw new Error('Reactions can only be changed while the conversation is in progress');
+        }
         const event = new ChatEvent(CHAT_EVENT_TYPE.NEW_REACTION, makeReactionData(reactionInput));
         conversation.addChatEvent(event);
         // Append-only (§4.6): a reaction never changes state, so pass no state.
-        await db.appendChatEvent(conversationId, event, null);
+        await this.store.appendChatEvent(conversationId, event, null);
         // Keep the active conversation in sync so getReactions() stays fresh.
         if (this.currentConversation && this.currentConversation.id === conversationId) {
             this.currentConversation = conversation;
@@ -109,8 +174,9 @@ class ConversationHandler extends EventEmitter {
         return conversation.getReactions();
     }
 
+    /** This session's conversations (same study + user), oldest first. */
     async getExistingConversations() {
-        return db.getAllConversations();
+        return this.store.listConversations(this.scope);
     }
 
     registerOnStateUpdated(callback) {
@@ -142,102 +208,56 @@ class ConversationHandler extends EventEmitter {
         if (!event) throw new Error('Event is undefined');
 
         try {
-            const conversation = await db.getConversationById(conversationId);
+            // Ending the chat stops a reply that is still coming first, so what
+            // arrived is saved (marked as cut off) before the chat closes.
+            if (event.type === CHAT_EVENT_TYPE.END_CHAT) await this.stopReply();
+
+            const conversation = await this.store.getConversationById(conversationId);
             if (!conversation) {
                 throw new Error(`Conversation with ID ${conversationId} not found`);
             }
 
             conversation.addChatEvent(event);
             // Append-only (§4.6): append this single event atomically and carry
-            // any state transition (e.g. END_CHAT -> audit), rather than rewriting
-            // the whole chat_events array (which two tabs / a retry could clobber).
-            await db.appendChatEvent(conversationId, event, conversation.state);
+            // any state transition (END_CHAT -> audit), rather than rewriting the
+            // whole chat_events array (which two tabs / a retry could clobber).
+            // The store refuses it once the chat has ended.
+            await this.store.appendChatEvent(conversationId, event, conversation.state);
+            if (this.currentConversation && this.currentConversation.id === conversationId) {
+                this.currentConversation = conversation;
+            }
 
             switch (event.type) {
                 case CHAT_EVENT_TYPE.NEW_USER_MESSAGE:
-                    // Build context and visible messages
+                case CHAT_EVENT_TYPE.EDIT_MESSAGE:
                     this.buildVisibleMessages(conversation);
                     this.buildContext(conversation);
-
-                    const newResponse = await this._streamReply();
-                    if (newResponse?.status === "error400") {
-                        const newBotEvent = new ChatEvent(CHAT_EVENT_TYPE.API_ERROR, null);
-                        await this.addChatEvent(conversationId, newBotEvent);
-                        break;
-                    }
-                    const newBotMessageContent = newResponse.data.body.message.content;
-
-                    if (!newBotMessageContent) {
-                        throw new Error('Invalid API response structure');
-                    }
-
-                    // Create bot message only once
-                    const newBotMessage = new Message({
-                        author: 'bot',
-                        content: newBotMessageContent,
-                        referencedMessageId: event.data.id,
-                    });
-
-                    // Create and add bot event
-                    const newBotEvent = new ChatEvent(CHAT_EVENT_TYPE.NEW_BOT_MESSAGE, newBotMessage);
-                    await this.addChatEvent(conversationId, newBotEvent);
+                    // The reply references the message it answers (for an edit,
+                    // the edited copy, which carries the original's id).
+                    await this._reply(conversationId, event.data.id);
                     break;
 
                 case CHAT_EVENT_TYPE.NEW_BOT_MESSAGE:
-                    this.buildVisibleMessages(conversation);
-                    this.buildContext(conversation);
-                    break;
-
-                case CHAT_EVENT_TYPE.EDIT_MESSAGE:
-                    // Build context and visible messages
-                    this.buildVisibleMessages(conversation);
-                    this.buildContext(conversation);
-
-                    // Send message to API (streamed)
-                    const editResponse = await this._streamReply();
-                    if (editResponse?.status === "error400") {
-                        const newBotEvent = new ChatEvent(CHAT_EVENT_TYPE.API_ERROR, null);
-                        await this.addChatEvent(conversationId, newBotEvent);
-                        break;
-                    }
-                    const editbotMessageContent = editResponse.data.body.message.content;
-
-                    if (!editbotMessageContent) {
-                        throw new Error('Invalid API response structure');
-                    }
-
-                    // Create new bot message referencing the edited message
-                    const editbotMessage = new Message({
-                        author: 'bot',
-                        content: editbotMessageContent,
-                        referencedMessageId: event.data.id,
-                    });
-
-                    // Create and add bot event
-                    const editbotEvent = new ChatEvent(CHAT_EVENT_TYPE.NEW_BOT_MESSAGE, editbotMessage);
-                    await this.addChatEvent(conversationId, editbotEvent);
-                    break;
-        
                 case CHAT_EVENT_TYPE.RESTART_CHAT:
-                    // Rebuild context and visible messages
-                    this.buildContext(conversation);
                     this.buildVisibleMessages(conversation);
+                    this.buildContext(conversation);
                     break;
 
                 case CHAT_EVENT_TYPE.END_CHAT:
-                    console.log('end conversation event triggered');
-                    await this.updateConversationState(conversationId, STATE.AUDIT_LIKERTRESPONSE);
-                    console.log('update conversation state to audit likert response');
+                    this.emit('stateUpdated', conversation.state);
                     break;
+
                 case CHAT_EVENT_TYPE.API_ERROR:
-                    console.log('api error event triggered');
-                    this.emit('TRAILS_API_error'); 
+                    // Listeners get the relay's explanation, when it gave one.
+                    this.emit('TRAILS_API_error', this.lastApiError || null);
+                    this.lastApiError = null;
                     break;
+
                 default:
                     break;
             }
         } catch (error) {
-            console.error('Error in addChatEvent:', error);
+            if (!isConversationClosedError(error)) console.error('Error in addChatEvent:', error);
             throw error;
         }
     }
@@ -286,12 +306,12 @@ class ConversationHandler extends EventEmitter {
                 const message = event.data;
 
                 // Skip original messages that have been edited
-                if (messageEdits.hasOwnProperty(message.id)) continue;
+                if (Object.hasOwn(messageEdits, message.id)) continue;
 
                 // Skip bot responses to messages that have been edited
                 if (
                     message.referencedMessageId &&
-                    messageEdits.hasOwnProperty(message.referencedMessageId)
+                    Object.hasOwn(messageEdits, message.referencedMessageId)
                 ) continue;
 
                 // Add message to context
@@ -320,7 +340,7 @@ class ConversationHandler extends EventEmitter {
                 const message = { ...event.data };
     
                 // Mark original messages as edited if they have been edited
-                if (messageEdits.hasOwnProperty(message.id)) {
+                if (Object.hasOwn(messageEdits, message.id)) {
                     message.isEdited = true;
                 }
     
@@ -358,77 +378,34 @@ class ConversationHandler extends EventEmitter {
         return null;
     }
 
-    async updateConversationState(conversationId, newState) {
-        try {
-            const conversation = await db.getConversationById(conversationId);
-            if (conversation) {
-                conversation.state = newState;
-                await db.updateConversation(conversationId, conversation);
-                this.emit('stateUpdated', newState);
-                console.log('Conversation state updated at conversationhandler:', newState);
-            }
-        } catch (error) {
-            console.error('Error updating conversation state:', error);
-            throw error;
-        }
-    }
-
-    async addAuditResponse(conversationId, auditResponse) {
+    /**
+     * Submit the audit: saves the answers and completes the conversation in ONE
+     * write, so a failure can't leave it complete without answers. Submitting
+     * again (a retry after a lost response) changes nothing.
+     */
+    async completeAudit(conversationId, auditData = {}) {
         if (!conversationId) throw new Error('Invalid conversation ID');
-        if (!auditResponse) throw new Error('Audit response is undefined');
-
-        try {
-            const conversation = await db.getConversationById(conversationId);
-            if (!conversation) {
-                throw new Error(`Conversation with ID ${conversationId} not found`);
-            }
-
-            // Add audit response to conversation
-            conversation.addAudit(auditResponse);
-
-            if (conversation.state === STATE.COMPLETE) {
-                conversation.endAudit();
-                conversation.endConversation();
-                await this.updateConversationState(conversationId, STATE.COMPLETE);
-            }
-
-            await db.updateConversation(conversationId, conversation);
-        } catch (error) {
-            console.error('Error in addAuditResponse:', error);
-            throw error;
+        const endTimestamp = Date.now();
+        const conversation = await this.store.completeConversation(conversationId, {
+            audit: { ...auditData, endTimestamp },
+            endTimestamp,
+        });
+        if (this.currentConversation && this.currentConversation.id === conversationId) {
+            this.currentConversation = conversation;
         }
-    }
-
-    async exportConversations(conversations) {
-        const exportData = {
-            conversations: []
-        };
-
-        for (const conversation of conversations) {
-            const conversationData = await db.getConversationById(conversation.id);
-            exportData.conversations.push(conversationData);
-        }
-
-        return exportData;
+        this.emit('stateUpdated', conversation.state);
+        return conversation;
     }
 
     destroy() {
+        if (this._replyController) this._replyController.abort();
         this.removeAllListeners();
-    }
-
-    // Import conversations
-    async importExportedConversations(exportData) {
-        for (const conversationData of exportData) {
-            db.addConversation(conversationData);
-        }
-    }
-
-    // Delete all conversations
-    async deleteAllConversations() {
-        return await db.resetDatabase();
     }
 }
 
-const conversationHandler = new ConversationHandler();
+/** @param {ConstructorParameters<typeof ConversationHandler>[0]} options */
+export function createConversationHandler(options) {
+    return new ConversationHandler(options);
+}
 
-export default conversationHandler;
+export default ConversationHandler;

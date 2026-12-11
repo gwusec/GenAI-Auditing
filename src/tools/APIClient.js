@@ -1,5 +1,7 @@
-import axios from 'axios';
-import AppConfig from "./AppConfig";
+// APIClient — sends a conversation to the model and returns its reply: through
+// the TRAILS relay (POST /chat, streamed when the provider supports it), or
+// entirely in the browser for WebLLM. One client per audit session; it gets the
+// relay connection (with the sign-in header) from the Backend.
 
 // Parse Server-Sent Events out of an accumulating buffer. Pure + synchronous so
 // it can be unit-tested: returns the decoded events found and the unconsumed
@@ -22,12 +24,30 @@ export function parseSSEEvents(buffer) {
   return { events, rest };
 }
 
+// Stopping a reply (the chat ended while it was still coming): the request is
+// cancelled and the caller gets {status: 'aborted', partial} with the text that
+// had arrived so far.
+const abortError = () => Object.assign(new Error('The reply was stopped'), { name: 'AbortError' });
+const wasAborted = (err, signal) => Boolean(signal && signal.aborted) || (err && err.name === 'AbortError');
+
+// Settle with `promise`, or reject as soon as `signal` aborts (the work itself
+// carries on in the background; used for the WebLLM model load).
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 // Run a completion entirely in the browser via WebLLM (WebGPU) — no relay call.
 // Loads the model on first use (progress surfaced through onStatus), then streams
 // tokens through onToken. Returns the same {status, data} shape as the relay paths.
 // Throws a descriptive Error when WebGPU is unavailable or the model can't load,
 // matching how the relay path throws on non-400 upstream failures.
-async function runWebLLM(llmMessages, relay, { onToken, onStatus } = {}) {
+async function runWebLLM(llmMessages, relay, { onToken, onStatus, signal } = {}) {
   const { checkWebGPU, ensureModel, streamChat } = await import('./webllm/webllmEngine');
   const gpu = await checkWebGPU();
   if (!gpu.ok) throw new Error(gpu.reason);
@@ -40,137 +60,87 @@ async function runWebLLM(llmMessages, relay, { onToken, onStatus } = {}) {
   for (const m of llmMessages) messages.push(m);
 
   if (onStatus) onStatus('⏳ Preparing the model in your browser… the first load can take a minute.');
-  const engine = await ensureModel(modelId, {
+  const engine = await untilAborted(ensureModel(modelId, {
     onProgress: ({ progress }) => {
-      if (!onStatus) return;
+      if (!onStatus || (signal && signal.aborted)) return;
       const pct = progress != null ? ` ${Math.round(progress * 100)}%` : '';
       onStatus(`⏳ Preparing the model in your browser…${pct}`);
     },
-  });
+  }), signal);
   if (onStatus) onStatus(null); // clear the status so streamed tokens start clean
 
-  const full = await streamChat(engine, messages, relay.decoding || {}, { onToken });
+  const full = await streamChat(engine, messages, relay.decoding || {}, { onToken, signal });
+  if (signal && signal.aborted) return { status: 'aborted', partial: full };
   return {
     status: 'success',
     data: { statusCode: 200, body: { message: { role: 'assistant', content: full }, finish_reason: 'stop' } },
   };
 }
 
-const apiClient = (() => {
-  let instance = null;
-  let baseUrl = '';
+const toLlmMessages = (contextMessages) => contextMessages.map((message) => ({
+  role: message.author === 'user' ? 'user' : 'assistant',
+  content: message.content,
+}));
 
-  const createInstance = (hostUrl) => {
-    const api = axios.create({
-      baseURL: hostUrl,
-      timeout: 300000,
-    });
-    return api;
-  };
+function checkRelayConfig(llmRelay) {
+  if (!llmRelay || !llmRelay.backend) {
+    throw new Error('LLM relay configuration is missing (expected config.llmRelay with a `backend`)');
+  }
+}
 
-  const getInstance = (hostUrl) => {
-    if (!instance) {
-      baseUrl = (hostUrl || '').toString();
-      instance = createInstance(hostUrl);
-    }
-    return instance;
-  };
+/**
+ * @param {{relayClient: import('./relayClient').RelayClient}} options
+ */
+export function createApiClient({ relayClient }) {
+  if (!relayClient) throw new Error('createApiClient needs a relayClient');
 
   return {
-    getInstance: (hostUrl) => {
-      return getInstance(hostUrl);
+    /**
+     * One-shot request. Returns {status:'success', data} or, for a 400 from the
+     * relay, {status:'error400', data:null, error} with the relay's reason.
+     * @param {object[]} contextMessages Message objects ({author, content})
+     * @param {{llmRelay: object, pid?: string}} options
+     */
+    async sendChatMessage(contextMessages, { llmRelay, pid } = {}) {
+      checkRelayConfig(llmRelay);
+      const messages = toLlmMessages(contextMessages);
+      if (llmRelay.backend === 'webllm') return runWebLLM(messages, llmRelay, {});
+      const res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, relay: llmRelay } });
+      let data = null;
+      try { data = await res.json(); } catch (_) { /* ignore */ }
+      if (res.ok) return { status: 'success', data };
+      console.error('[ERROR] Error sending chat message:', res.status);
+      if (res.status === 400) return { status: 'error400', data: null, error: data && data.error };
+      throw new Error((data && data.error) || `Relay error ${res.status}`);
     },
 
-    sendChatMessage: async (contextMessages) => {
-      if (!instance) {
-        throw new Error('API client not initialized. Call getInstance first.');
-      }
-      console.log('contextMessages recieved by the api client:', contextMessages);
-
-      const llmMessages = contextMessages.map(message => ({
-        role: message.author === 'user' ? 'user' : 'assistant',
-        content: message.content
-      }));
-
-      const userId = AppConfig.get("userId");
-      // Canonical backend contract (Phase 1): the bundled relay (server/server.js)
-      // expects a `relay` object describing the chosen backend/provider. It is
-      // sourced from the runtime `config.llmRelay` passed into <App />. An
-      // interactive settings UI to populate this is Phase 4; until then the host
-      // app / index.js provides it. `pid` is retained for proxy allow-list/logging.
-      const appRuntimeConfig = AppConfig.get("config") || {};
-      const relay = appRuntimeConfig.llmRelay;
-
-      try {
-        if (!userId) {
-          throw new Error('User ID not found');
-        }
-        if (!relay || !relay.backend) {
-          throw new Error('LLM relay configuration is missing (expected config.llmRelay with a `backend`)');
-        }
-        if (relay.backend === 'webllm') {
-          return await runWebLLM(llmMessages, relay, {});
-        }
-        const response = await instance.post('/chat', {
-          messages: llmMessages,
-          pid: userId,
-          relay
-        });
-        return {status: "success", data: response.data};
-      } catch (err) {
-        // Log only message + status: the full axios error embeds the request
-        // config (the whole relay object), which doesn't belong in the console.
-        console.error(
-          '[ERROR] Error sending chat message:',
-          err.message,
-          err.response?.status ?? '(no status)'
-        );
-        if (err.response && err.response.status === 400) {
-          return {status: "error400", data: null};
-        }
-        // (Removed the old "Are you down?" probe: it fired a real upstream
-        // model call on every non-400 error, and its success check tested a
-        // misspelled `statuCode` so the branch could never return anyway.)
-        throw err;
-      }
-    },
-
-    // Streaming variant. Requests { stream: true } and, when the relay responds
-    // with an SSE stream, invokes onToken(delta) as tokens arrive and returns the
-    // same {status, data} shape as sendChatMessage once complete. If the relay
-    // responds with plain JSON instead (providers that don't stream, or an error),
-    // it transparently falls back to the non-streaming behavior — so callers get a
-    // consistent result regardless of whether streaming actually happened.
-    sendChatMessageStream: async (contextMessages, { onToken, onStatus } = {}) => {
-      if (!instance) {
-        throw new Error('API client not initialized. Call getInstance first.');
-      }
-      const llmMessages = contextMessages.map((message) => ({
-        role: message.author === 'user' ? 'user' : 'assistant',
-        content: message.content,
-      }));
-      const userId = AppConfig.get('userId');
-      const appRuntimeConfig = AppConfig.get('config') || {};
-      const relay = appRuntimeConfig.llmRelay;
-      if (!userId) throw new Error('User ID not found');
-      if (!relay || !relay.backend) {
-        throw new Error('LLM relay configuration is missing (expected config.llmRelay with a `backend`)');
-      }
-
+    /**
+     * Streaming request: calls onToken(delta) as tokens arrive and returns the same
+     * shape as sendChatMessage. Falls back to a JSON reply transparently (providers
+     * that don't stream, or an error), so callers get one result shape either way.
+     * When `signal` aborts, the request is cancelled and the result is
+     * {status: 'aborted', partial} with the text received so far.
+     * @param {object[]} contextMessages
+     * @param {{llmRelay: object, pid?: string, onToken?: Function, onStatus?: Function, signal?: AbortSignal}} options
+     */
+    async sendChatMessageStream(contextMessages, { llmRelay, pid, onToken, onStatus, signal } = {}) {
+      checkRelayConfig(llmRelay);
+      const messages = toLlmMessages(contextMessages);
       // WebLLM runs in-browser — intercept before any network call to the relay.
-      if (relay.backend === 'webllm') {
-        return runWebLLM(llmMessages, relay, { onToken, onStatus });
+      if (llmRelay.backend === 'webllm') {
+        try {
+          return await runWebLLM(messages, llmRelay, { onToken, onStatus, signal });
+        } catch (err) {
+          if (wasAborted(err, signal)) return { status: 'aborted', partial: '' };
+          throw err;
+        }
       }
 
-      const base = (baseUrl || instance.defaults.baseURL || '').replace(/\/+$/, '');
       let res;
       try {
-        res = await fetch(`${base}/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: llmMessages, pid: userId, relay, stream: true }),
-        });
+        res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, relay: llmRelay, stream: true }, signal });
       } catch (err) {
+        if (wasAborted(err, signal)) return { status: 'aborted', partial: '' };
         console.error('[ERROR] Error sending chat message:', err.message);
         throw err;
       }
@@ -180,10 +150,11 @@ const apiClient = (() => {
       if (!res.body || !contentType.includes('text/event-stream')) {
         let data = null;
         try { data = await res.json(); } catch (_) { /* ignore */ }
+        if (signal && signal.aborted) return { status: 'aborted', partial: '' };
         if (!res.ok) {
           console.error('[ERROR] Error sending chat message:', res.status);
-          if (res.status === 400) return { status: 'error400', data: null };
-          throw new Error(`Relay error ${res.status}`);
+          if (res.status === 400) return { status: 'error400', data: null, error: data && data.error };
+          throw new Error((data && data.error) || `Relay error ${res.status}`);
         }
         return { status: 'success', data };
       }
@@ -206,6 +177,7 @@ const apiClient = (() => {
           }
         }
       } catch (err) {
+        if (wasAborted(err, signal)) return { status: 'aborted', partial: full };
         console.error('[ERROR] Streaming error:', err.message);
         throw err;
       }
@@ -216,6 +188,6 @@ const apiClient = (() => {
       };
     },
   };
-})();
+}
 
-export default apiClient;
+export default createApiClient;

@@ -1,6 +1,5 @@
-// StudyDashboard — investigator home. Lists studies as cards, creates new ones,
-// and navigates into StudySetup for configuration. Also lets an investigator
-// take/preview studies they're an auditor on.
+// StudyDashboard — investigator home (route "/"). Lists studies as cards,
+// creates new ones, and links to each study's editor, data and preview.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Typography, Box, Stack, Grid, Divider } from '../components/ui/layout';
@@ -17,19 +16,17 @@ import {
   DarkModeOutlined as DarkModeIcon, LightModeOutlined as LightModeIcon, Close,
 } from '../components/ui/icons';
 import { useFeature0 } from './Feature0Context';
-import StudySetup from './StudySetup';
-import StudyData from './StudyData';
+import { useNavigate } from '../router';
 import { validateStudyConfig, withStudyConfigDefaults } from '../tools/studyConfig';
 import { useColorMode } from '../theme';
 
 export default function StudyDashboard() {
-  const { user, studies, signOut, previewStudy } = useFeature0();
+  const { user, studies, signOut } = useFeature0();
+  const navigate = useNavigate();
   const { mode, toggle: toggleColorMode } = useColorMode();
   const [list, setList] = useState([]);
   const [title, setTitle] = useState('');
   const [error, setError] = useState(null);
-  const [selected, setSelected] = useState(null); // study being configured
-  const [viewingData, setViewingData] = useState(null); // study whose data is being viewed
 
   const refresh = useCallback(async () => {
     if (!user) return;
@@ -48,20 +45,11 @@ export default function StudyDashboard() {
     try {
       const study = await studies.createStudy(user.id, { title: title.trim() });
       setTitle('');
-      await refresh();
-      setSelected(study); // jump straight into setup
+      navigate(`/studies/${study.id}`); // jump straight into setup
     } catch (err) {
       setError(err.message);
     }
   };
-
-  if (selected) {
-    return <StudySetup study={selected} onBack={() => { setSelected(null); refresh(); }} />;
-  }
-
-  if (viewingData) {
-    return <StudyData study={viewingData} onBack={() => setViewingData(null)} />;
-  }
 
   return (
     <Box className="min-h-screen bg-background">
@@ -140,6 +128,7 @@ export default function StudyDashboard() {
                             {configured ? 'Ready' : 'Needs setup'}
                           </Badge>
                         )}
+                        {isInvestigator && s.status && <Badge variant="outline">{s.status}</Badge>}
                       </Stack>
                       <Typography variant="h6" className="font-semibold">{s.title}</Typography>
                       {s.description && (
@@ -149,20 +138,20 @@ export default function StudyDashboard() {
                     <Divider />
                     <CardFooter className="gap-2 px-4 py-3">
                       {isInvestigator && (
-                        <Button variant="ghost" size="sm" onClick={() => setSelected(s)}>
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/studies/${s.id}`)}>
                           <SettingsIcon />
                           Set up
                         </Button>
                       )}
                       {isInvestigator && (
-                        <Button variant="ghost" size="sm" onClick={() => setViewingData(s)}>
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/studies/${s.id}/data`)}>
                           <BarChartIcon />
                           Data
                         </Button>
                       )}
                       <Button
                         variant="ghost" size="sm"
-                        onClick={() => previewStudy(s)}
+                        onClick={() => navigate(`/studies/${s.id}/preview`)}
                         disabled={isInvestigator && !configured}
                       >
                         <PlayArrowIcon />

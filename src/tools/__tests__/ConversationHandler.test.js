@@ -1,16 +1,12 @@
 // Characterization tests for src/tools/ConversationHandler.js
 // Focus: the two PURE derivation methods that rebuild UI/LLM views from the
 // append-only event log — buildVisibleMessages and buildContext. These do not
-// touch the database, so we can exercise them directly on the singleton.
+// touch the store or the model, so a handler with no store is enough.
 
-// The methods under test (buildVisibleMessages / buildContext) are pure and do
-// not use the API client or the database. We mock those imports so loading the
-// module does not pull in axios (ESM, untransformed by CRA jest) or Dexie.
-vi.mock('../APIClient', () => ({ __esModule: true, default: {} }));
-vi.mock('../db', () => ({ __esModule: true, default: {} }));
-
-import conversationHandler from '../ConversationHandler';
+import { ConversationHandler } from '../ConversationHandler';
 import { CHAT_EVENT_TYPE } from '../models';
+
+const conversationHandler = new ConversationHandler();
 
 // Helpers to build raw event-log entries (plain objects, like persisted data).
 const userMsg = (id, content, extra = {}) => ({

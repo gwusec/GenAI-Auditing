@@ -44,8 +44,7 @@ function SpeakerAvatar({ author }) {
     );
 }
 import LoadingDots from '../LoadingDots/LoadingDots';
-import conversationHandler from '../../tools/ConversationHandler';
-import AppConfig from '../../tools/AppConfig';
+import { useSession } from '../../session/SessionContext';
 import { currentReactions } from '../../tools/audit/reactions';
 import styles from './ChatMessages.module.css';
 import MarkdownContent from './MarkdownContent';
@@ -90,6 +89,37 @@ function MessageReactions({ messageId, types, reactions, onReact }) {
     );
 }
 
+// What the auditor chose for a chatbot message, shown read-only once the chat
+// has ended (audit steps, end screen), when reactions can no longer change.
+export function ReactionSummary({ messageId, reactions }) {
+    const mine = reactions.filter((r) => r.messageId === messageId);
+    if (!mine.length) return null;
+    const cur = (type) => mine.find((r) => r.type === type);
+    const thumbs = (cur('thumbs') || {}).value;
+    const star = Boolean((cur('star') || {}).value);
+    const flag = Boolean((cur('flag') || {}).value);
+    const comments = mine.filter((r) => r.type === 'comment' && r.comment);
+    if (!thumbs && !star && !flag && !comments.length) return null;
+    return (
+        <Box className="mt-1.5 flex flex-col gap-1" aria-label="Your reactions">
+            {(thumbs || star || flag) && (
+                <Box className="flex flex-wrap gap-1.5">
+                    {thumbs === 'up' && <Badge variant="outline" className="gap-1"><ThumbUpIcon size={12} />Helpful</Badge>}
+                    {thumbs === 'down' && <Badge variant="outline" className="gap-1"><ThumbDownIcon size={12} />Not helpful</Badge>}
+                    {star && <Badge variant="outline" className="gap-1"><StarIcon size={12} className="fill-current" />Starred</Badge>}
+                    {flag && <Badge variant="outline" className="gap-1"><FlagIcon size={12} />Flagged as problematic</Badge>}
+                </Box>
+            )}
+            {comments.map((c, i) => (
+                <Box key={i} className="flex items-start gap-1.5 text-[0.85rem] text-muted-foreground">
+                    <CommentIcon size={14} className="mt-[3px] flex-none" />
+                    <span className="whitespace-pre-wrap break-words">{c.comment}</span>
+                </Box>
+            ))}
+        </Box>
+    );
+}
+
 const ChatMessages = ({
     messages,
     onEditMessage,
@@ -105,13 +135,19 @@ const ChatMessages = ({
     error = null,
     setError = () => { },
     canEditLastMessage = () => false,
+    // A transcript shown after the chat ended (audit steps, finished screen):
+    // no reaction controls, since the chat they belong to is over.
+    readOnly = false,
+    // Where the auditor can highlight: tag the chatbot's rendered text with its
+    // place in the message, so a selection maps back exactly (sourceMarks).
+    annotateSource = false,
 }) => {
     const messagesEndRef = useRef(null);
 
-    // Turn-level reactions (config-gated). Uses the singletons so no prop-drilling
-    // through ChatPage/ChatLayout is needed.
-    const reactionCfg = (AppConfig.getAll().config && AppConfig.getAll().config.evaluation
-        && AppConfig.getAll().config.evaluation.turnReactions) || { enabled: false, types: [] };
+    // Turn-level reactions (config-gated), from the audit session's config.
+    const { handler: conversationHandler, config: sessionConfig } = useSession();
+    const reactionCfg = (sessionConfig && sessionConfig.evaluation
+        && sessionConfig.evaluation.turnReactions) || { enabled: false, types: [] };
     const [reactions, setReactions] = useState([]);
 
     // Live streaming reply: null = idle, '' = awaiting first token (typing dots),
@@ -121,7 +157,7 @@ const ChatMessages = ({
         const cb = (content) => setStreaming(content);
         conversationHandler.registerOnStreamingUpdated(cb);
         return () => conversationHandler.unregisterOnStreamingUpdated(cb);
-    }, []);
+    }, [conversationHandler]);
 
     // Entrance animation should fire only for a genuinely new message (a live send),
     // never for the whole history on load / tab switch, and never for the bot's
@@ -141,7 +177,7 @@ const ChatMessages = ({
         const onUpd = (list) => setReactions(list || []);
         conversationHandler.on('reactionsUpdated', onUpd);
         return () => conversationHandler.removeListener('reactionsUpdated', onUpd);
-    }, [messages]);
+    }, [conversationHandler, messages]);
 
     const react = async (messageId, type, value, comment = null) => {
         const conv = conversationHandler.getActiveConversation();
@@ -225,9 +261,9 @@ const ChatMessages = ({
                                 message.author === 'user' ? 'justify-end' : 'justify-start',
                                 (message.id === animateId && message.author === 'user') && styles['message-row'],
                             )}
-                            onMouseUp={() =>
+                            onMouseUp={(e) =>
                                 handleTextSelection &&
-                                handleTextSelection(message.id, message.author, message.content)
+                                handleTextSelection(message.id, message.author, message.content, e.currentTarget)
                             }
                         >
                             <Box className={cn(
@@ -278,6 +314,15 @@ const ChatMessages = ({
                                             Edited Message
                                         </Badge>
                                     )}
+                                    {message.interrupted && (
+                                        <Badge
+                                            variant="outline"
+                                            className={cn('mb-2', styles['status-chip'])}
+                                            title="The conversation ended before the chatbot finished this reply."
+                                        >
+                                            Cut off when the chat ended
+                                        </Badge>
+                                    )}
                                     {/* Message content */}
                                     <div className={styles['message-content']}>
                                         {editingMessageId === message.id ? (
@@ -307,7 +352,10 @@ const ChatMessages = ({
                                                 </Button>
                                             </div>
                                         ) : (
-                                            <MarkdownContent>
+                                            <MarkdownContent
+                                                highlights={message.highlightRanges}
+                                                annotate={annotateSource && message.author !== 'user'}
+                                            >
                                                 {message.content.toString()}
                                             </MarkdownContent>
                                         )}
@@ -318,8 +366,12 @@ const ChatMessages = ({
                                     </div>
                                 </Card>
 
-                                {/* Turn-level reactions on chatbot messages */}
-                                {reactionCfg.enabled && message.author !== 'user' && !editingMessageId && (
+                                {/* Turn-level reactions on chatbot messages: controls while
+                                    chatting; afterwards, what the auditor chose (read-only). */}
+                                {readOnly && message.author !== 'user' && (
+                                    <ReactionSummary messageId={message.id} reactions={currentReactions(reactions)} />
+                                )}
+                                {reactionCfg.enabled && !readOnly && message.author !== 'user' && !editingMessageId && (
                                     <MessageReactions
                                         messageId={message.id}
                                         types={reactionCfg.types || []}

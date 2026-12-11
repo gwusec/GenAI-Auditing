@@ -1,10 +1,16 @@
 // summarizeRows — basic investigator-dashboard aggregates (DASH-3) computed from
-// the same tidy rows the export uses: conversation/observation counts, turn-
-// reaction tallies, Likert distributions per question, and highlight/text counts.
+// the same tidy rows the export uses: conversation, message and observation
+// counts, turn-reaction tallies, Likert distributions per question, and
+// highlight/text counts. Observations are the auditor's answers (reactions,
+// highlights, questionnaire answers), not the conversation/message/event rows.
 // Pure function over toTidyRows() output.
+
+import { isObservation } from './toTidyRows';
 
 export function summarizeRows(rows) {
   const conversations = new Set();
+  let observationCount = 0;
+  let messageCount = 0;
   const reactionCounts = {};   // reactionKind -> { value -> n }
   const likertByQuestion = {}; // question_key -> { value -> n }
   let highlightCount = 0;
@@ -12,7 +18,11 @@ export function summarizeRows(rows) {
 
   for (const r of rows || []) {
     if (r.conversation_id) conversations.add(r.conversation_id);
+    if (isObservation(r)) observationCount += 1;
     switch (r.observation_type) {
+      case 'message':
+        messageCount += 1;
+        break;
       case 'reaction': {
         const kind = String(r.label || 'reaction');
         const v = String(r.value ?? '');
@@ -40,7 +50,8 @@ export function summarizeRows(rows) {
 
   return {
     conversationCount: conversations.size,
-    observationCount: (rows || []).length,
+    observationCount,
+    messageCount,
     reactionCounts,
     likertByQuestion,
     highlightCount,

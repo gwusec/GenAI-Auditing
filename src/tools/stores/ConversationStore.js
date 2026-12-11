@@ -1,43 +1,107 @@
-// ConversationStore — the persistence SEAM (Phase 2B).
+// ConversationStore — the persistence seam. Two implementations: IndexedDBStore
+// (local mode, in the browser) and SupabaseStore (Postgres). A Backend
+// (src/backend) holds exactly one of them; nothing reads a store from global state.
 //
-// The app must be able to run on local IndexedDB (today) OR a backend like
-// Supabase/Postgres (Phase 3) WITHOUT changing UI or ConversationHandler code.
-// Every concrete store implements this contract.
-//
-// Methods mirror exactly what ConversationHandler / db.js consume today, so the
-// IndexedDB implementation is a drop-in and the Supabase implementation can be
-// swapped in by the factory (see ./index.js) with no caller changes.
+// Every conversation belongs to a scope (study, auditor session, user). Stores
+// stamp it on creation and filter by it on reads, so one browser can hold a
+// demo, an investigator preview and several studies without them mixing.
+
+/**
+ * @typedef {Object} ConversationScope
+ * @property {string|null} [studyId]   the study ('demo' for the public demo)
+ * @property {string|null} [sessionId] the auditor session, when there is one
+ * @property {string|null} [userId]    the auditor (or previewing investigator)
+ */
 
 /**
  * @typedef {Object} ConversationStore
- * @property {(userID?: string) => Promise<object>} createConversation
+ * @property {(scope: ConversationScope) => Promise<object>} createConversation
  * @property {(id: string) => Promise<object|undefined>} getConversationById
- * @property {() => Promise<object[]>} getAllConversations            // sorted by startTimestamp asc
+ * @property {(scope?: ConversationScope) => Promise<object[]>} listConversations
+ *   oldest first. A key that is present filters (`{ studyId: null }` = conversations
+ *   saved before conversations carried a study); an absent key doesn't.
  * @property {(id: string, data: object) => Promise<object>} updateConversation
- * @property {(id: string, event: object, state?: string) => Promise<void>} appendChatEvent // atomically append one chat event (+ optional state)
- * @property {(id: string) => Promise<void>} deleteConversation
- * @property {(conversation: object) => Promise<any>} addConversation // import an existing object
- * @property {() => Promise<void>} resetDatabase
+ *   only while the chat is open (throws ConversationClosedError after that)
+ * @property {(id: string, event: object, state?: string) => Promise<void>} appendChatEvent
+ *   append one chat event (+ optional state: 'chat' or 'audit') without rewriting
+ *   the others; only while the chat is open
+ * @property {(id: string, result: {audit: object, endTimestamp?: number}) => Promise<object>} completeConversation
+ *   save the audit answers and mark the conversation complete in one write. Only
+ *   from the audit state; calling it again on a complete one returns it unchanged.
+ * @property {(conversation: object) => Promise<any>} addConversation
+ *   import an existing conversation object (the local stores; the database only
+ *   accepts open chats this way)
+ *
+ * There is no delete: study data is never removed through the app (migration
+ * 0006 gives auditors no delete rule), and view-only replay uses its own
+ * in-memory store (MemoryStore) instead of clearing a real one.
  */
+
+/** Does a conversation match a scope? Present keys must match; `userId` matches `userID`. */
+export function matchesScope(conversation, scope = {}) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(scope, k) && scope[k] !== undefined;
+  if (has('studyId') && (conversation.studyId ?? null) !== scope.studyId) return false;
+  if (has('sessionId') && (conversation.sessionId ?? null) !== scope.sessionId) return false;
+  if (has('userId') && (conversation.userID ?? conversation.userId ?? null) !== scope.userId) return false;
+  return true;
+}
+
+/**
+ * Thrown when something tries to change a conversation whose chat has ended.
+ * The Supabase store maps the database's refusal (migration 0006) onto it.
+ */
+export class ConversationClosedError extends Error {
+  constructor(message = 'This conversation has ended; it can no longer be changed') {
+    super(message);
+    this.name = 'ConversationClosedError';
+  }
+}
+
+export const isConversationClosedError = (err) =>
+  Boolean(err) && (err.name === 'ConversationClosedError' || /has ended; it can no longer be changed/.test(err.message || ''));
+
+const COMPLETABLE_STATES = ['audit', 'audit_likertresponse', 'audit_highlight', 'audit_textresponse'];
+
+/**
+ * The rules migration 0006 enforces in Postgres, for the stores that keep data
+ * in the browser (IndexedDBStore, MemoryStore), so both backends behave alike.
+ */
+export const conversationRules = {
+  /** Appends and updates: only while the chat is open, and only chat -> audit. */
+  assertOpen(conversation, nextState = null) {
+    if (!conversation) throw new Error('Conversation not found');
+    if (conversation.state !== 'chat') throw new ConversationClosedError();
+    if (nextState != null && !['chat', 'audit'].includes(nextState)) {
+      throw new Error(`A chat can only stay open or end (got ${nextState})`);
+    }
+  },
+  /** The completed conversation, or the same object if it was already complete (a retry). */
+  complete(conversation, { audit = {}, endTimestamp = null } = {}) {
+    if (!conversation) throw new Error('Conversation not found');
+    if (conversation.state === 'complete') return conversation;
+    if (!COMPLETABLE_STATES.includes(conversation.state)) {
+      throw new Error('End the conversation before submitting the audit');
+    }
+    conversation.audit = { ...(conversation.audit || {}), ...(audit || {}) };
+    conversation.endTimestamp = endTimestamp ?? Date.now();
+    conversation.state = 'complete';
+    return conversation;
+  },
+};
 
 const NOT_IMPLEMENTED = (name) => {
   throw new Error(`ConversationStore.${name}() not implemented by this store`);
 };
 
-/**
- * Base class documenting the contract. Concrete stores may extend this (to get
- * helpful "not implemented" errors for any method they forget) or simply provide
- * an object with the same method names.
- */
+/** Base class documenting the contract; concrete stores extend it. */
 export class BaseConversationStore {
   async createConversation() { return NOT_IMPLEMENTED('createConversation'); }
   async getConversationById() { return NOT_IMPLEMENTED('getConversationById'); }
-  async getAllConversations() { return NOT_IMPLEMENTED('getAllConversations'); }
+  async listConversations() { return NOT_IMPLEMENTED('listConversations'); }
   async updateConversation() { return NOT_IMPLEMENTED('updateConversation'); }
   async appendChatEvent() { return NOT_IMPLEMENTED('appendChatEvent'); }
-  async deleteConversation() { return NOT_IMPLEMENTED('deleteConversation'); }
+  async completeConversation() { return NOT_IMPLEMENTED('completeConversation'); }
   async addConversation() { return NOT_IMPLEMENTED('addConversation'); }
-  async resetDatabase() { return NOT_IMPLEMENTED('resetDatabase'); }
 }
 
 export default BaseConversationStore;
