@@ -1,7 +1,9 @@
 // The small router: path matching and in-app navigation (memory mode).
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { matchPath, RouterProvider, useLocation } from './index';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Link, matchPath, RouterProvider, useLocation, useNavigate } from './index';
 
 describe('matchPath', () => {
   test('matches literal segments and captures params', () => {
@@ -30,4 +32,32 @@ function ShowLocation() {
 test('memory mode starts at the given path (query string kept)', () => {
   const html = renderToStaticMarkup(<RouterProvider mode="memory" initialPath="/join?code=ABC"><ShowLocation /></RouterProvider>);
   expect(html).toBe('<span>/join?code=ABC</span>');
+});
+
+describe('basePath (TRAILS embedded under a path)', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  test('screens see paths from "/" and links get the base', () => {
+    window.history.replaceState(null, '', '/trails/join?code=ABC');
+    const html = renderToStaticMarkup(
+      <RouterProvider basePath="/trails/"><ShowLocation /><Link to="/demo">demo</Link></RouterProvider>,
+    );
+    expect(html).toBe('<span>/join?code=ABC</span><a href="/trails/demo">demo</a>');
+  });
+
+  test('navigating stays under the base', () => {
+    window.history.replaceState(null, '', '/trails');
+    let go;
+    function Grab() { go = useNavigate(); return <ShowLocation />; }
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); // jsdom has none
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    act(() => root.render(<RouterProvider basePath="trails"><Grab /></RouterProvider>));
+    expect(container.textContent).toBe('/');
+    act(() => go('/studies/s1/model'));
+    expect(window.location.pathname).toBe('/trails/studies/s1/model');
+    expect(container.textContent).toBe('/studies/s1/model');
+    act(() => root.unmount());
+  });
 });

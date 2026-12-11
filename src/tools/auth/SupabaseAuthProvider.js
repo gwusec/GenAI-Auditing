@@ -6,8 +6,8 @@
 import { BaseAuthProvider } from './AuthProvider';
 
 const NEEDS_SETUP =
-  'SupabaseAuthProvider is not configured. Set REACT_APP_SUPABASE_URL / ' +
-  'REACT_APP_SUPABASE_ANON_KEY and enable anonymous sign-ins. See supabase/SETUP.md.';
+  'SupabaseAuthProvider is not configured. Set the Supabase URL and anon key and ' +
+  'enable anonymous sign-ins. See docs/deploy-supabase.md.';
 
 function mapUser(u) {
   if (!u) return null;

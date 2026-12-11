@@ -1,4 +1,4 @@
-// SessionContext — one audit session (the App component): its conversation
+// SessionContext — one audit session (the AuditSession component): its conversation
 // handler, runtime config (from the study config) and who is auditing. Replaces
 // the old global AppConfig object and the module-level conversationHandler.
 
@@ -19,7 +19,7 @@ export const SessionProvider = SessionContext.Provider;
 /** @returns {AuditSession} */
 export function useSession() {
   const session = useContext(SessionContext);
-  if (!session) throw new Error('useSession must be used inside an audit session (<App>).');
+  if (!session) throw new Error('useSession must be used inside an audit session (<AuditSession>).');
   return session;
 }
 

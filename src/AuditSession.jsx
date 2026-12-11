@@ -1,8 +1,8 @@
-// src/App.jsx — one audit session: chat -> audit -> complete, for N conversations.
+// src/AuditSession.jsx — one audit session: chat -> audit -> complete, for N conversations.
 //
 // Feature0Shell mounts it for an auditor in a study, an investigator previewing,
 // or the public demo, always with a runtime config derived from a study config
-// (studyConfig/deriveRuntimeConfig). It can also be embedded via src/lib.js.
+// (studyConfig/deriveRuntimeConfig).
 //
 // The session's conversation handler is created here from the props (the store
 // and relay client come from the Backend; the scope says whose conversations
@@ -24,7 +24,7 @@ import { Close } from './components/ui/icons';
 import { Tooltip } from './components/ui/tooltip';
 import { Progress } from './components/ui/progress';
 import { cn } from './lib/utils';
-import styles from './App.module.css';
+import styles from './AuditSession.module.css';
 import { AppState } from './appState';
 import ChatPage from "./pages/ChatPage";
 import AuditPage from "./pages/AuditPage";
@@ -51,7 +51,7 @@ const formatTimeRemaining = (ms) => {
  * @param {string|null} props.userId the auditor (or previewing investigator)
  * @param {Function} [props.onSessionComplete] called once when all conversations are done
  */
-function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null }) {
+function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null }) {
     const studyId = scopeProp.studyId ?? config?.studyId ?? null;
     const sessionId = scopeProp.sessionId ?? null;
     const scope = useMemo(() => ({ studyId, sessionId, userId: userId ?? null }), [studyId, sessionId, userId]);
@@ -460,5 +460,5 @@ function App({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly =
     );
 }
 
-export default App;
+export default AuditSession;
 export { AppState };

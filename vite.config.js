@@ -41,6 +41,11 @@ export default defineConfig(({ mode }) => {
     },
   };
 
+  // In development the relay is its own process (`npm run relay`, port 3001).
+  // The dev server forwards the relay's paths to it, so the app's default
+  // same-origin relay URL works without extra settings.
+  const devRelay = process.env.TRAILS_DEV_RELAY_URL || 'http://localhost:3001';
+
   return {
     // include: also transform JSX that lives in `.js` files (CRA allowed this).
     plugins: [react({ include: /\.(jsx?|tsx?)$/ }), trailsBuildInfo],
@@ -67,7 +72,7 @@ export default defineConfig(({ mode }) => {
     // Also expose REACT_APP_* on import.meta.env for any future code that prefers it.
     envPrefix: 'REACT_APP_',
 
-    server: { port: 3000 },
+    server: { port: 3000, proxy: { '/api': devRelay, '/chat': devRelay } },
     preview: { port: 3000 },
 
     // Keep CRA's output directory so deployment (Docker + server.js) is unaffected.

@@ -11,8 +11,8 @@ import { BaseConversationStore, ConversationClosedError, isConversationClosedErr
 const closedOr = (error) => (isConversationClosedError(error) ? new ConversationClosedError() : error);
 
 const NEEDS_SETUP =
-  'SupabaseStore has no Supabase client. Run with REACT_APP_BACKEND=supabase and set ' +
-  'REACT_APP_SUPABASE_URL / REACT_APP_SUPABASE_ANON_KEY. See supabase/SETUP.md.';
+  'SupabaseStore has no Supabase client. Run the Supabase backend with its URL and ' +
+  'anon key set. See docs/deploy-supabase.md.';
 
 function rowToConversation(row) {
   if (!row) return undefined;

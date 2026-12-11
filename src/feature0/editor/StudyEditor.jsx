@@ -18,7 +18,7 @@ import { ArrowBack as ArrowBackIcon, ContentCopy as ContentCopyIcon, PlayArrow a
 import { cn } from '../../lib/utils';
 import QuestionnaireAuthor from '../../components/QuestionnaireAuthor/QuestionnaireAuthor';
 import { useFeature0 } from '../Feature0Context';
-import { useNavigate } from '../../router';
+import { useHref, useNavigate } from '../../router';
 import { withStudyConfigDefaults, validateStudyConfig, PROVIDER_META } from '../../tools/studyConfig';
 import { useRelayConfig } from '../../backend/TrailsContext';
 import { ModelSection, ConversationSection, AuditToggles, ConsentSection, FieldGroup } from './StudyConfigSections';
@@ -112,6 +112,7 @@ const snapshot = (study) => ({
 export default function StudyEditor({ studyId, section = 'details' }) {
   const { studies, user } = useFeature0();
   const navigate = useNavigate();
+  const href = useHref();
   const [study, setStudy] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -208,7 +209,7 @@ export default function StudyEditor({ studyId, section = 'details' }) {
   const status = study.status || 'draft';
   const current = EDITOR_SECTIONS.some((s) => s.id === section) ? section : 'details';
   const readyToOpen = issueCount === 0 && !dirty;
-  const joinLink = code ? `${window.location.origin}/join?code=${encodeURIComponent(code)}` : null;
+  const joinLink = code ? `${window.location.origin}${href(`/join?code=${encodeURIComponent(code)}`)}` : null;
 
   return (
     <Box className="min-h-screen bg-background pb-16">

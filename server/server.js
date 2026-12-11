@@ -3,7 +3,7 @@
 // Reads configuration from the environment (config.js; documented in
 // .env.example), builds the Express app (app.js) and starts listening.
 // Requiring this file without running it (e.g. CI's load check) builds the app
-// but does not open a port.
+// but does not open a port; call listen() to start it (dev.js does).
 
 const { loadConfig } = require('./config');
 const { createApp, findBuildDir, readBuildInfo } = require('./app');
@@ -17,13 +17,15 @@ if (!config.isDevelopment && !staticDir) console.warn('[config] No built app fou
 
 const app = createApp(config, { staticDir });
 
-if (require.main === module) {
-  app.listen(config.port, () => {
+function listen() {
+  return app.listen(config.port, () => {
     console.log(`TRAILS relay listening on port ${config.port} (${config.isDevelopment ? 'development' : 'production'} mode)`);
-    console.log(`Sign-in checks: ${config.auth ? 'on (Supabase)' : 'off (local mode)'}`);
+    console.log(`Backend: ${config.browser.backend}; sign-in checks: ${config.auth ? 'on (Supabase)' : 'off'}`);
     console.log(`Allowed Ollama servers: ${config.ollamaUrls.join(', ') || '(none)'}`);
     console.log(`Allowed vLLM servers: ${config.vllmUrls.join(', ') || '(none)'}`);
   });
 }
 
-module.exports = { app, config };
+if (require.main === module) listen();
+
+module.exports = { app, config, listen };

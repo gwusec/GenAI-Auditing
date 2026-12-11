@@ -1,13 +1,30 @@
 // A small router: the current URL path decides which screen shows, so a page
 // refresh keeps your place and screens can be linked (e.g. /join?code=ABC).
 // Browser mode uses the History API (the relay serves the app for any path);
-// memory mode keeps the location in state, for tests and embedding.
+// memory mode keeps the location in state, for tests and embedding. A basePath
+// (e.g. '/trails') puts every screen under that path when TRAILS is embedded in
+// another site; screens still name their paths from '/'.
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 const RouterContext = createContext(null);
 
-const readBrowserLocation = () => ({ pathname: window.location.pathname || '/', search: window.location.search || '' });
+/** '' or '/a/b': a leading slash, no trailing one. */
+const normalizeBase = (base) => {
+  const trimmed = String(base || '').trim().replace(/\/+$/, '');
+  return !trimmed ? '' : trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+};
+
+function stripBase(pathname, base) {
+  if (!base) return pathname || '/';
+  if (pathname === base) return '/';
+  return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : pathname || '/';
+}
+
+const readBrowserLocation = (base) => ({
+  pathname: stripBase(window.location.pathname || '/', base),
+  search: window.location.search || '',
+});
 
 function splitPath(to) {
   const i = to.indexOf('?');
@@ -15,30 +32,34 @@ function splitPath(to) {
 }
 
 /**
- * @param {{mode?: 'browser'|'memory', initialPath?: string, children: React.ReactNode}} props
+ * @param {{mode?: 'browser'|'memory', initialPath?: string, basePath?: string,
+ *          children: React.ReactNode}} props
  */
-export function RouterProvider({ mode = 'browser', initialPath = '/', children }) {
+export function RouterProvider({ mode = 'browser', initialPath = '/', basePath = '', children }) {
   const browser = mode === 'browser' && typeof window !== 'undefined';
-  const [location, setLocation] = useState(() => (browser ? readBrowserLocation() : splitPath(initialPath)));
+  const base = normalizeBase(basePath);
+  const [location, setLocation] = useState(() => (browser ? readBrowserLocation(base) : splitPath(initialPath)));
 
   useEffect(() => {
     if (!browser) return undefined;
-    const onPop = () => setLocation(readBrowserLocation());
+    const onPop = () => setLocation(readBrowserLocation(base));
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [browser]);
+  }, [browser, base]);
+
+  const href = useCallback((to) => `${base}${to}`, [base]);
 
   const navigate = useCallback((to, { replace = false } = {}) => {
     if (browser) {
-      window.history[replace ? 'replaceState' : 'pushState'](null, '', to);
-      setLocation(readBrowserLocation());
+      window.history[replace ? 'replaceState' : 'pushState'](null, '', href(to));
+      setLocation(readBrowserLocation(base));
       if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
     } else {
       setLocation(splitPath(to));
     }
-  }, [browser]);
+  }, [browser, base, href]);
 
-  const value = useMemo(() => ({ location, navigate }), [location, navigate]);
+  const value = useMemo(() => ({ location, navigate, href }), [location, navigate, href]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }
 
@@ -53,6 +74,13 @@ export const useLocation = () => useRouter().location;
 
 /** @returns {(to: string, options?: {replace?: boolean}) => void} */
 export const useNavigate = () => useRouter().navigate;
+
+/**
+ * The URL path for an in-app path (adds the basePath), for links that leave the
+ * app, e.g. a join link to share.
+ * @returns {(to: string) => string}
+ */
+export const useHref = () => useRouter().href;
 
 /** The current query string as URLSearchParams. */
 export function useSearchParams() {
@@ -84,10 +112,10 @@ export function matchPath(pattern, pathname) {
 
 /** An <a> that navigates in-app (modifier-clicks still open a new tab). */
 export function Link({ to, onClick, children, ...rest }) {
-  const navigate = useNavigate();
+  const { navigate, href } = useRouter();
   return (
     <a
-      href={to}
+      href={href(to)}
       onClick={(e) => {
         if (onClick) onClick(e);
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

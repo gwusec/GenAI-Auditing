@@ -1,7 +1,7 @@
 // One end-to-end study run, shared by the backend smoke tests.
 //
 // It makes the same calls the UI makes, in the same order (Feature0Context's
-// joinWithCode/startSession/recordConsent, App's per-session ConversationHandler,
+// joinWithCode/startSession/recordConsent, AuditSession's per-session ConversationHandler,
 // AuditFlow.finish and StudyData), against a real Backend (src/backend), without
 // rendering React. The model is a stub API client so replies are deterministic.
 
@@ -54,7 +54,7 @@ export async function runStudyFlow({ backend, apiClient }) {
   });
   const consented = await sessions.recordConsent(session.id, { version: runtime.consent.version });
 
-  // 3. Chat. App builds one handler per session from the Backend's store, with
+  // 3. Chat. AuditSession builds one handler per session from the Backend's store, with
   //    the session's scope; new conversations are stamped with it.
   const scope = { studyId: joined.id, sessionId: session.id, userId: auditor.id };
   const handler = new ConversationHandler({ store, apiClient, scope, config: runtime });

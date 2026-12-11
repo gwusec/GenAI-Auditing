@@ -172,6 +172,14 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
     res.json({ status: 'ok', uptimeSeconds: Math.floor(process.uptime()), timestamp: new Date().toISOString() });
   });
 
+  // The deployment settings the browser app starts with: backend, the public
+  // Supabase URL + anon key, connectors (src/config/runtimeConfig.js). Public
+  // values only; not cached, so a restart with new settings takes effect.
+  app.get('/trails-config.json', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(config.browser);
+  });
+
   // What the study editor may choose from. Contains no secrets.
   app.get('/api/relay-config', setupPerIp, investigator, (req, res) => {
     const keyed = (p) => ({ keyConfigured: Boolean(config.providers[p].apiKey) });

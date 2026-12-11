@@ -1,7 +1,7 @@
 // deriveRuntimeConfig — the pure mapping from a versioned StudyConfig (authored by
 // the investigator) to the flat runtime config the auditor-facing app already
 // consumes (Phase B scope §5). Keeping this a single, tested function is what lets
-// the audit `<App>` stay almost unchanged: it still receives timer keys + a model
+// the audit `<AuditSession>` stay almost unchanged: it still receives timer keys + a model
 // block, now sourced from the study instead of hard-coded in index.js.
 //
 // Pure module: no React, no DB, no I/O.

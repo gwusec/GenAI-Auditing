@@ -230,7 +230,7 @@ accessible.
 **Work items**
 - **UX-rework steps 2–6** `[UX-1..5]`: auditor chat polish → investigator wizard polish → responsive layout → accessibility sweep.
 - **shadcn/Tailwind consistency pass** `[D1]`: with the library swap already done in Phase 1B, tighten spacing/typography tokens, component variants, and responsive utilities across all screens for a cohesive system.
-- **Tutorial rework**: condense the multi-step tutorial into a short, skippable, once-per-session flow; stop re-prompting on every audit sub-step (reconfirmed in Phase 1B QA — see `PHASE-1B-QA-FINDINGS.md` §B2).
+- **Tutorial rework**: condense the multi-step tutorial into a short, skippable, once-per-session flow; stop re-prompting on every audit sub-step (reconfirmed in Phase 1B QA, finding B2; see `PLAN.md` §7).
 - Remaining bug/polish: floating "personal info" tooltip-bubble bug, `DEP-2` study-scoped local timer/conversations (currently global in IndexedDB mode).
 
 **Exit criteria**

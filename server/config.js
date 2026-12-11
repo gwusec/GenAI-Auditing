@@ -76,13 +76,15 @@ function bool(value) {
   return String(value || '').trim().toLowerCase() === 'true';
 }
 
+const truthy = (v) => ['true', 'on', '1', 'yes'].includes(String(v || '').trim().toLowerCase());
+
 /**
  * @param {object} env usually process.env
  * @param {{buildInfo?: {supabaseUrl?:string, supabaseAnonKey?:string}}} options
  *   buildInfo is build/trails-build.json, written by the frontend build. It
- *   carries the (public) Supabase URL and anon key the app was built with, so
- *   a Supabase build turns on the relay's sign-in checks and CSP entry even if
- *   the operator forgot to repeat them as runtime env vars.
+ *   carries the (public) Supabase URL and anon key a build was made with (the
+ *   Docker image has none), so a Supabase build still gets sign-in checks if
+ *   the operator doesn't repeat them as runtime env vars.
  */
 function loadConfig(env = process.env, { buildInfo = null } = {}) {
   const warnings = [];
@@ -105,14 +107,36 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
     });
   }
 
-  // Two Supabase addresses can differ: the one browsers use (baked into the app;
-  // it goes into the CSP) and the one this relay uses to check sign-ins (from
-  // inside a container, "localhost" is the container itself). SUPABASE_URL is
-  // the relay's; it defaults to the browser address.
+  // Two Supabase addresses can differ: the one browsers use (it goes into the
+  // browser config and the CSP) and the one this relay uses to check sign-ins
+  // (from inside a container, "localhost" is the container itself).
+  // SUPABASE_URL is the relay's; SUPABASE_PUBLIC_URL is the browsers' and
+  // defaults to SUPABASE_URL. (REACT_APP_SUPABASE_* are older names.)
   const built = buildInfo || {};
-  const supabaseBrowserUrl = normalizeServerUrl(built.supabaseUrl || env.REACT_APP_SUPABASE_URL || env.SUPABASE_URL || '');
+  const supabaseBrowserUrl = normalizeServerUrl(
+    env.SUPABASE_PUBLIC_URL || env.REACT_APP_SUPABASE_URL || built.supabaseUrl || env.SUPABASE_URL || '',
+  );
   const supabaseUrl = normalizeServerUrl(env.SUPABASE_URL || '') || supabaseBrowserUrl;
   const supabaseAnonKey = String(env.SUPABASE_ANON_KEY || env.REACT_APP_SUPABASE_ANON_KEY || built.supabaseAnonKey || '').trim();
+  const supabaseKnown = Boolean(supabaseBrowserUrl && supabaseAnonKey);
+
+  // Where the app keeps accounts and data, decided here at start-up and handed
+  // to the browser (GET /trails-config.json), so one image serves either one.
+  // Unset: Supabase when its URL and key are known, otherwise local.
+  const backendSetting = String(env.TRAILS_BACKEND || '').trim().toLowerCase();
+  const backend = backendSetting || (supabaseKnown ? 'supabase' : 'local');
+  if (backend !== 'local' && backend !== 'supabase') {
+    warnings.push(`TRAILS_BACKEND must be "local" or "supabase" (got "${env.TRAILS_BACKEND}"); the app will show this instead of starting.`);
+  } else if (backend === 'supabase' && !supabaseKnown) {
+    warnings.push('TRAILS_BACKEND=supabase needs SUPABASE_URL and SUPABASE_ANON_KEY; the app will show this instead of starting.');
+  } else if (backendSetting === 'local' && supabaseKnown) {
+    warnings.push('TRAILS_BACKEND=local: ignoring the Supabase settings (data stays in each browser; no sign-in checks).');
+  }
+  const usesSupabase = backend !== 'local' && supabaseKnown;
+
+  // Offer OpenAI / Anthropic / Gemini / vLLM in the study editor. Unset leaves
+  // it to the build (REACT_APP_COMMERCIAL_CONNECTORS, default off).
+  const commercialConnectors = String(env.COMMERCIAL_CONNECTORS ?? '').trim() === '' ? null : truthy(env.COMMERCIAL_CONNECTORS);
 
   const corsOrigins = parseList(env.ALLOWED_ORIGINS || env.ALLOWED_ORIGIN);
   if (corsOrigins.includes('*')) warnings.push('ALLOWED_ORIGINS=* lets any website call this relay from a visitor\'s browser.');
@@ -142,11 +166,18 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
     vllmUrls: Object.freeze(parseUrlList('VLLM_URLS', env.VLLM_URLS, [], warnings)),
     vllmApiKey: env.VLLM_API_KEY || '',
     allowClientApiKeys: bool(env.ALLOW_CLIENT_API_KEYS),
-    allowOllamaPull: env.ALLOW_OLLAMA_PULL === undefined ? true : bool(env.ALLOW_OLLAMA_PULL),
-    auth: supabaseUrl && supabaseAnonKey
+    // Empty counts as unset (docker-compose passes unset settings as "").
+    allowOllamaPull: String(env.ALLOW_OLLAMA_PULL ?? '').trim() === '' ? true : bool(env.ALLOW_OLLAMA_PULL),
+    auth: usesSupabase
       ? Object.freeze({ kind: 'supabase', url: supabaseUrl, anonKey: supabaseAnonKey })
       : null,
-    supabaseBrowserUrl: supabaseBrowserUrl || null,
+    supabaseBrowserUrl: usesSupabase ? supabaseBrowserUrl : null,
+    // What the browser app is told at start-up (public values only).
+    browser: Object.freeze({
+      backend,
+      supabase: usesSupabase ? Object.freeze({ url: supabaseBrowserUrl, anonKey: supabaseAnonKey }) : null,
+      ...(commercialConnectors === null ? {} : { commercialConnectors }),
+    }),
     csp: Object.freeze({ mode: cspMode, extraConnectSrc: parseList(env.CSP_CONNECT_SRC) }),
     buildDir: env.BUILD_DIR || null,
     warnings,
@@ -154,7 +185,7 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
 
   const anyKey = Object.values(providers).some((p) => p.apiKey) || config.vllmApiKey;
   if (!config.auth && anyKey && !isDevelopment) {
-    warnings.push('Provider API keys are set but sign-in checks are off (no SUPABASE_URL / SUPABASE_ANON_KEY). '
+    warnings.push('Provider API keys are set but sign-in checks are off (local backend: no Supabase accounts). '
       + 'Anyone who can reach this relay can use those keys; keep it on a trusted network.');
   }
   return Object.freeze(config);

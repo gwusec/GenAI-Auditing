@@ -1,13 +1,13 @@
 // SupabaseSessionService — production AuditorSessions via supabase-js v2.
-// Maps to the `auditor_sessions` table that lands in the Phase E migration
-// (see supabase/README.md). RLS scopes a session to its auditor + the study's
-// investigators. Inert until a Supabase client is configured.
+// Maps to the `auditor_sessions` table (migration 0003). RLS scopes a session
+// to its auditor + the study's investigators. Inert until a Supabase client is
+// configured.
 
 import { BaseSessionService } from './SessionService';
 
 const NEEDS_SETUP =
-  'SupabaseSessionService is not configured. Set Supabase env vars and apply the ' +
-  'migrations (auditor_sessions lands in the Phase E migration). See supabase/SETUP.md.';
+  'SupabaseSessionService is not configured. Set the Supabase URL and anon key and apply ' +
+  'the migrations. See docs/deploy-supabase.md.';
 
 function mapSession(r) {
   if (!r) return null;

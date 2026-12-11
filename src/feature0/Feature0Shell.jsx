@@ -14,7 +14,7 @@ import React, { useEffect, useMemo } from 'react';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { Logout as LogoutIcon } from '../components/ui/icons';
-import App from '../App';
+import AuditSession from '../AuditSession';
 import { Feature0Provider, useFeature0 } from './Feature0Context';
 import Feature0Gate from './Feature0Gate';
 import ConsentGate from './ConsentGate';
@@ -68,7 +68,7 @@ function Centered({ children }) {
 
 const Loading = () => <main className="flex min-h-screen items-center justify-center bg-background"><Spinner size={40} /></main>;
 
-/** The active study's audit session (auditor or preview): consent gate, then the App. */
+/** The active study's audit session (auditor or preview): consent gate, then the AuditSession. */
 function StudySession({ appProps, onExit }) {
   const backend = useBackend();
   const {
@@ -107,7 +107,7 @@ function StudySession({ appProps, onExit }) {
   return (
     <>
       <ExitBar label="Exit" onExit={onExit} />
-      <App
+      <AuditSession
         {...appProps}
         key={`${activeStudyId}:${user.id}`}
         store={backend.conversations}
@@ -191,7 +191,7 @@ function DemoSession({ appProps }) {
   return (
     <>
       <ExitBar label="Exit demo" onExit={() => navigate('/')} />
-      <App {...appProps} key="demo" store={store} relayClient={backend.relay} scope={{ studyId: 'demo' }} userId="demo-guest" config={config} />
+      <AuditSession {...appProps} key="demo" store={store} relayClient={backend.relay} scope={{ studyId: 'demo' }} userId="demo-guest" config={config} />
     </>
   );
 }
@@ -240,7 +240,7 @@ function ShellRoutes({ appProps = {} }) {
   return <NotFound />;
 }
 
-export default function Feature0Shell({ appProps }) {
+export default function Feature0Shell({ appProps = {} }) {
   return (
     <Feature0Provider>
       <ShellRoutes appProps={appProps} />

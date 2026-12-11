@@ -217,7 +217,7 @@ Each cell: what's done → what remains.
 7. QA/UX bug sweep: reactions-on-transcript, ~1-char highlight boundary, floating tooltip
    bubbles, two-click PREVIEW, **rework the tutorial** (condense the multi-step tutorial into
    a short, skippable, once-per-session flow — stop re-prompting at every audit sub-step; see
-   `PHASE-1B-QA-FINDINGS.md` §B2), dashboard button clip, DEP-2 study-scoped local
+   the Phase 1B QA finding B2 in §7), dashboard button clip, DEP-2 study-scoped local
    timer/conversations.
 8. Legacy cleanup (AuditForm/SurveyMaker/`llm` stub/`lib.js`/static webllm endpoint).
 
@@ -315,8 +315,9 @@ Migration shipped as draft **PR #2** (`worktree-phase-1b-shadcn`, commit `1aef3f
 retired for shadcn/ui + Tailwind across 32 files, SurveyJS re-bridged, 232 tests green.
 **Live QA** against a Docker build of that branch (`localhost:3030`): DOM confirmed MUI-free;
 auditor flow (landing, chat, questionnaire-as-shadcn-table, highlight) at parity. Findings in
-**`PHASE-1B-QA-FINDINGS.md`**: B1 stray indigo chat top-bar, B2 tutorial rework, B3 verify
-timer. Investigator-side + SurveyJS-render check pending sign-in. (Note: the demo questionnaire
+the Phase 1B QA hand-off (folded into this entry in C6): B1 stray indigo chat top-bar and
+B4 preview audit view not rendering, both fixed; B3 timer, verified working; B2 tutorial
+rework, deferred to ROADMAP Phase 6. Investigator-side + SurveyJS-render check pending sign-in. (Note: the demo questionnaire
 is the in-house shadcn Table, not SurveyJS — expected; SurveyJS renders for schema-configured
 studies.)
 
@@ -376,13 +377,12 @@ Suite at 220.
 
 ## 8. How to verify / run
 
-- **Tests:** `npx vitest run` (232 passing). **Build:** `npx vite build`. **Relay syntax:**
-  `node --check server/server.js`.
-- **Local dev:** `npm run dev` (Vite). Local mode uses IndexedDB; no backend required.
-- **Self-host:** `self-host/docker-compose.trails.yml` (app + relay + Supabase). See
-  `self-host/SELF-HOST.md`. `REACT_APP_*` are baked at build time — rebuild after changing them.
-- **Supabase:** apply `supabase/migrations/0001`–`0004` in order; see `supabase/SETUP.md`.
-  Enable anonymous sign-ins and disable email confirmation for the auditor flow.
+- **Tests:** `npm test` (app, relay and migrations). **Lint:** `npm run lint`. **Build:**
+  `npm run build` (app) and `npm run build:lib` (npm package).
+- **Local dev:** `npm run relay` + `npm run dev` (see README "Develop").
+- **Deploy:** one image, configured at start-up: `docker compose --profile local|supabase up
+  -d --build`. Guides: `docs/deploy-local.md`, `docs/deploy-supabase.md` (which holds the one
+  migration list).
 
 ---
 
@@ -655,6 +655,36 @@ the mapping is at the end.
 - Fold the docs into README, `docs/deploy-local.md`, `docs/deploy-supabase.md` and PLAN.md, with
   one correct migration list (today `supabase/SETUP.md` lists only 0001–0002 and `README.md`
   0001–0003).
+- *As built (2026-12-11):* The relay serves `GET /trails-config.json` (`backend`, `supabase`
+  URL and anon key, `commercialConnectors` when set; never a provider key), built from
+  `TRAILS_BACKEND`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_PUBLIC_URL` (the browsers'
+  address when the relay reaches Supabase by another one). The app fetches it before rendering
+  (`src/config/runtimeConfig.js`); its values override the build's `REACT_APP_*`, which now only
+  matter for dev builds and static hosts. Invalid settings show a "TRAILS isn't configured
+  correctly" page that says where to fix them. Empty settings count as unset (Compose passes
+  unset ones as `""`). One `Dockerfile` (no build-time settings; runs as `node`, health check
+  on `/api/health`) and one `docker-compose.yml` with `local` and `supabase` profiles and an
+  explicit list of passed-through settings (no `env_file`, so dev `REACT_APP_*` values never
+  reach a container); `self-host/` and `render.env` are gone. Checked: the image built and ran
+  with each backend; the `local` profile came up healthy and chatted with a stand-in model on
+  the host. `TrailsApp` (`src/TrailsApp.jsx`) is the whole app: `config`, `routing`,
+  `basePath`, `initialPath`, `onSessionComplete`; the router gained `basePath` and `useHref`
+  (the study editor's join link uses it). `npm run build:lib` (`vite.lib.config.js`) builds
+  `dist/trails.js` (ESM, dependencies external, React a peer) and `dist/trails.css` (Tailwind
+  + SurveyJS styles), with hand-written types in `types/trails.d.ts`; `npm pack` ships 7 files.
+  Checked in a scratch Vite + TypeScript project and in a host page that embeds TRAILS under
+  `/trails` and chats through a relay on another origin. `App.jsx` is now `AuditSession.jsx`.
+  `npm run relay` runs the relay in development mode on :3001 and `npm run dev` forwards `/api`
+  and `/chat` to it. `date-fns` (unused) is gone. Docs: README (run, develop, configuration
+  layers, embedding), `docs/deploy-local.md`, `docs/deploy-supabase.md` (the one migration list,
+  0001–0006, and the Render settings); `README(for_reviewers).md`, `supabase/README.md`,
+  `supabase/SETUP.md` and `PHASE-1B-QA-FINDINGS.md` are folded in and removed.
+  CI also builds the package and builds and starts the image.
+  *Follow-ups:* `npm audit` reports 3 advisories (cross-spawn, dompurify, ws), unchanged since
+  C5; fixing them churns the lockfile, so it gets its own change. Before publishing the
+  package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
+  Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types
+  stays ROADMAP Phase 8. The signed-in-auditor resume gap from C5 remains.
 
 ### Mapping to `ROADMAP.md`
 

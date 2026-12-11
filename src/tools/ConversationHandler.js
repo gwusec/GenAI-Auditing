@@ -1,6 +1,6 @@
 // ConversationHandler — drives one audit session's conversations: appends chat
 // events to the store, asks the model for replies, and derives the visible chat
-// and the model context from the event log. One instance per session (App
+// and the model context from the event log. One instance per session (AuditSession
 // creates it); it holds its store, API client, scope and runtime config, so no
 // global state is involved.
 
