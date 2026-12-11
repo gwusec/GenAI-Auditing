@@ -1,19 +1,24 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import { rehypeSourceMarks } from '../../tools/audit/sourceMarks';
 import styles from './ChatMessages.module.css';
 
 // Chat text comes from the model (and from auditors), so it is untrusted.
-// rehype-raw lets inline HTML through so audit highlights can be embedded as
-// <trails-audit-mark>; rehype-sanitize then strips everything outside GitHub's
-// safe subset (no scripts, iframes, event handlers, styles or javascript: URLs),
-// keeping only our highlight tag and its data-* attributes.
+// rehype-raw lets inline HTML through; rehype-sanitize then strips everything
+// outside GitHub's safe subset (no scripts, iframes, event handlers, styles or
+// javascript: URLs), keeping only our highlight tag and the data-* attributes
+// that map rendered text back to the message (see tools/audit/sourceMarks).
 const sanitizeSchema = {
     ...defaultSchema,
     tagNames: [...defaultSchema.tagNames, 'trails-audit-mark'],
-    attributes: { ...defaultSchema.attributes, 'trails-audit-mark': ['data*'] },
+    attributes: {
+        ...defaultSchema.attributes,
+        'trails-audit-mark': ['data*'],
+        span: [...(defaultSchema.attributes.span || []), 'data*'],
+    },
 };
 
 const markdownComponents = {
@@ -28,7 +33,7 @@ const markdownComponents = {
     pre: ({ node, ...props }) => (
         <pre {...props} className={styles['block-code']} />
     ),
-    // Audit highlights are serialized into message Markdown as a custom tag.
+    // Audit highlights.
     'trails-audit-mark': ({ node, children, ...props }) => (
         <mark {...props} className={styles['markdown-mark']}>
             {children}
@@ -36,14 +41,33 @@ const markdownComponents = {
     ),
 };
 
-const MarkdownContent = ({ children }) => (
-    <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema]]}
-        components={markdownComponents}
-    >
-        {children}
-    </ReactMarkdown>
-);
+const BASE_PLUGINS = [rehypeRaw, [rehypeSanitize, sanitizeSchema]];
+const NO_HIGHLIGHTS = [];
+
+/**
+ * @param {object} props
+ * @param {string} props.children the message's Markdown
+ * @param {Array<{start:number,end:number}>} [props.highlights] ranges of that
+ *   Markdown to mark; a range may cross paragraphs or list items
+ * @param {boolean} [props.annotate] tag rendered text with its offsets so a
+ *   selection can be turned into a highlight (sourceRangeFromDom)
+ */
+const MarkdownContent = ({ children, highlights = NO_HIGHLIGHTS, annotate = false }) => {
+    const source = String(children ?? '');
+    const rehypePlugins = useMemo(() => (
+        annotate || highlights.length
+            ? [[rehypeSourceMarks, { source, highlights, annotate }], ...BASE_PLUGINS]
+            : BASE_PLUGINS
+    ), [source, highlights, annotate]);
+    return (
+        <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={rehypePlugins}
+            components={markdownComponents}
+        >
+            {source}
+        </ReactMarkdown>
+    );
+};
 
 export default MarkdownContent;

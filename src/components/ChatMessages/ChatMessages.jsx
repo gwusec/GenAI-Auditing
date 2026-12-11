@@ -107,6 +107,9 @@ const ChatMessages = ({
     // A transcript shown after the chat ended (audit steps, finished screen):
     // no reaction controls, since the chat they belong to is over.
     readOnly = false,
+    // Where the auditor can highlight: tag the chatbot's rendered text with its
+    // place in the message, so a selection maps back exactly (sourceMarks).
+    annotateSource = false,
 }) => {
     const messagesEndRef = useRef(null);
 
@@ -227,9 +230,9 @@ const ChatMessages = ({
                                 message.author === 'user' ? 'justify-end' : 'justify-start',
                                 (message.id === animateId && message.author === 'user') && styles['message-row'],
                             )}
-                            onMouseUp={() =>
+                            onMouseUp={(e) =>
                                 handleTextSelection &&
-                                handleTextSelection(message.id, message.author, message.content)
+                                handleTextSelection(message.id, message.author, message.content, e.currentTarget)
                             }
                         >
                             <Box className={cn(
@@ -318,7 +321,10 @@ const ChatMessages = ({
                                                 </Button>
                                             </div>
                                         ) : (
-                                            <MarkdownContent>
+                                            <MarkdownContent
+                                                highlights={message.highlightRanges}
+                                                annotate={annotateSource && message.author !== 'user'}
+                                            >
                                                 {message.content.toString()}
                                             </MarkdownContent>
                                         )}

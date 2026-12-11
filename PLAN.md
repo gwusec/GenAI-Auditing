@@ -682,7 +682,17 @@ the mapping is at the end.
   CI also builds the package and builds and starts the image.
   *Follow-ups:* the 3 `npm audit` advisories open since C5 (cross-spawn, dompurify, ws) were
   fixed in the next commit by updating just those packages; dompurify's floor is now ^3.5.1
-  (TRAILS never used the affected `SAFE_FOR_TEMPLATES` option). Before publishing the
+  (TRAILS never used the affected `SAFE_FOR_TEMPLATES` option). Found while trying the
+  build (both already on `main`): a highlight dragged from one bullet into the next landed in
+  the wrong place and was saved with text that didn't match it (the selection direction was
+  guessed by comparing offsets in two different text nodes, and the mark was injected into
+  the Markdown, which can't span blocks). Highlights are now drawn and read through
+  `tools/audit/sourceMarks.js` (each rendered text run knows its message offset; marks are
+  drawn per block), with tests in `ChatMessages/highlighting.test.jsx`. The End Conversation
+  buttons now wrap their label. Run without Docker, the relay's default Ollama list starts
+  with `host.docker.internal`, which new studies default to and which doesn't resolve on a
+  plain Mac; set `OLLAMA_URLS=http://localhost:11434` there (follow-up: a better default).
+  Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types
   stays ROADMAP Phase 8. The signed-in-auditor resume gap from C5 remains.

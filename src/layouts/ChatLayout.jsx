@@ -35,7 +35,7 @@ function ChatLayout({
                                 tutorial-step="end-chat-start-reporting-button"
                                 onClick={handleCloseTimerChatTimeUpDialog}
                                 disabled={currentAppState !== AppState.CHAT}
-                                className="mt-[15vh] mb-[1vh] flex h-[10vh] items-center justify-center rounded p-5"
+                                className="mt-[15vh] mb-[1vh] flex h-auto min-h-[10vh] items-center justify-center whitespace-normal rounded p-5 text-center"
                             >
                                 End Conversation & Start Reporting
                             </Button>

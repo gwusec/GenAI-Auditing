@@ -110,7 +110,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
             <Box className="mt-2 flex gap-2 flex-wrap">
               {highlights.map((h, i) => (
                 <Badge key={i}>
-                  {h.text}
+                  {h.displayText || h.text}
                   <button
                     type="button"
                     aria-label="Remove highlight"

@@ -396,7 +396,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
                             </div>
                             <Button
                                 tutorial-step="end-chat-start-reporting-button"
-                                className="mt-4 mb-1 w-full py-2.5 leading-snug"
+                                className="mt-4 mb-1 h-auto w-full whitespace-normal py-2.5 text-center leading-snug"
                                 onClick={handleEndChat}
                                 disabled={isLoading || currentAppState !== AppState.CHAT}
                             >
