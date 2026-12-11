@@ -10,7 +10,7 @@
 //
 // A refresh keeps you on the same screen; auditors' sessions resume from this device.
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { Logout as LogoutIcon } from '../components/ui/icons';
@@ -179,15 +179,45 @@ function PreviewSession({ studyId, appProps }) {
 function DemoSession({ appProps }) {
   const navigate = useNavigate();
   const backend = useBackend();
-  const { relayConfig, loading } = useRelayConfig();
+  const { user } = useFeature0();
+  // In a Supabase deployment only investigators may read the relay's settings or
+  // chat through it without joining a study, so visitors get the in-browser model.
+  const canUseRelay = backend.kind !== 'supabase' || Boolean(user && !user.isAnonymous);
+  const { relayConfig, loading } = useRelayConfig({ enabled: canUseRelay });
   const store = useMemo(() => createDemoConversationStore(), []);
-  // The demo talks to one of the Ollama servers this deployment's relay allows.
+  const studyConfig = useMemo(
+    () => createDemoStudyConfig({ ollamaServers: relayConfig?.ollamaServers }),
+    [relayConfig],
+  );
+  const inBrowser = studyConfig.models[0].provider === 'webllm';
   const config = useMemo(() => resolveStudyRuntimeConfig({
     base: { ...(appProps.config || {}) },
-    studyConfig: createDemoStudyConfig({ ollamaServers: relayConfig?.ollamaServers }),
+    studyConfig,
     previewMode: false,
-  }), [appProps.config, relayConfig]);
-  if (loading) return <Loading />;
+  }), [appProps.config, studyConfig]);
+  // The in-browser model needs WebGPU: say so up front instead of failing on the first message.
+  const [gpu, setGpu] = useState(null);
+  useEffect(() => {
+    if (loading || !inBrowser) return undefined;
+    let cancelled = false;
+    import('../tools/webllm/webllmEngine')
+      .then((m) => m.checkWebGPU())
+      .then((result) => { if (!cancelled) setGpu(result); });
+    return () => { cancelled = true; };
+  }, [loading, inBrowser]);
+
+  if (loading || (inBrowser && !gpu)) return <Loading />;
+  if (inBrowser && !gpu.ok) {
+    return (
+      <Centered>
+        <h1 className="text-xl font-semibold">This browser can't run the demo</h1>
+        <p className="mt-3 text-sm text-muted-foreground">
+          The demo runs a small AI model inside your browser, which needs WebGPU. {gpu.reason}
+        </p>
+        <Button className="mt-5" onClick={() => navigate('/')}>Back to the start page</Button>
+      </Centered>
+    );
+  }
   return (
     <>
       <ExitBar label="Exit demo" onExit={() => navigate('/')} />

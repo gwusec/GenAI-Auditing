@@ -696,6 +696,16 @@ the mapping is at the end.
   screen's summary counts them. Run without Docker, the relay's default Ollama list starts
   with `host.docker.internal`, which new studies default to and which doesn't resolve on a
   plain Mac; set `OLLAMA_URLS=http://localhost:11434` there (follow-up: a better default).
+  Found after the first deploy (Render, Supabase, `OLLAMA_URLS=none`): the public demo
+  couldn't chat. It used the default Ollama model through the relay, but the relay had no
+  Ollama server, and in a Supabase deployment `/chat` needs a sign-in the demo never has.
+  The demo now uses an Ollama server only when the visitor can see one (local deployments,
+  or a signed-in investigator); otherwise it runs `Llama-3.2-1B-Instruct-q4f16_1-MLC` in the
+  browser with WebLLM, which never calls the relay, and says up front when the browser has
+  no WebGPU. Tests in `feature0/__tests__/demoSession.test.jsx`. Follow-up: when a GPU
+  server is added to `OLLAMA_URLS`, Supabase visitors still get the in-browser model; giving
+  them the server needs an anonymous sign-in for the demo and a way to pass the server
+  without listing it publicly.
   Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types

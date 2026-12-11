@@ -3,7 +3,8 @@
 // resolves — the same class of error a production build would surface.
 
 import Feature0Context, { Feature0Provider, useFeature0 } from '../Feature0Context';
-import { createDemoStudyConfig } from '../../tools/studyConfig';
+import { createDemoStudyConfig, PROVIDER_META } from '../../tools/studyConfig';
+import { DEMO_WEBLLM_MODEL } from '../../tools/studyConfig/demo';
 import InvestigatorAuth from '../InvestigatorAuth';
 import AuditorJoin from '../AuditorJoin';
 import StudyDashboard from '../StudyDashboard';
@@ -30,10 +31,20 @@ test('the public demo runs a valid study config with a SurveyJS questionnaire', 
 });
 
 test("the demo uses one of the relay's allowed Ollama servers", () => {
-  const def = createDemoStudyConfig().models[0].baseUrl;
-  expect(createDemoStudyConfig({ ollamaServers: [def] }).models[0].baseUrl).toBe(def);
-  expect(createDemoStudyConfig({ ollamaServers: ['http://ollama:11434'] }).models[0].baseUrl).toBe('http://ollama:11434');
-  expect(createDemoStudyConfig({ ollamaServers: [] }).models[0].baseUrl).toBe(def);
+  const def = PROVIDER_META.ollama.defaultBaseUrl;
+  expect(createDemoStudyConfig({ ollamaServers: [def] }).models[0]).toMatchObject({ provider: 'ollama', baseUrl: def });
+  expect(createDemoStudyConfig({ ollamaServers: ['http://ollama:11434'] }).models[0])
+    .toMatchObject({ provider: 'ollama', baseUrl: 'http://ollama:11434' });
+});
+
+test('with no Ollama server it can use, the demo runs a small model in the browser', () => {
+  for (const relay of [undefined, {}, { ollamaServers: [] }]) {
+    const studyConfig = createDemoStudyConfig(relay);
+    expect(studyConfig.models[0]).toMatchObject({ provider: 'webllm', modelId: DEMO_WEBLLM_MODEL });
+    const demo = resolveStudyRuntimeConfig({ base: {}, studyConfig, previewMode: false });
+    expect(demo.__configError).toBeUndefined();
+    expect(demo.llmRelay).toMatchObject({ backend: 'webllm', webllmModel: DEMO_WEBLLM_MODEL });
+  }
 });
 
 test('Feature 0 UI components import and are React components', () => {
