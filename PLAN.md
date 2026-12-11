@@ -680,8 +680,9 @@ the mapping is at the end.
   0001–0006, and the Render settings); `README(for_reviewers).md`, `supabase/README.md`,
   `supabase/SETUP.md` and `PHASE-1B-QA-FINDINGS.md` are folded in and removed.
   CI also builds the package and builds and starts the image.
-  *Follow-ups:* `npm audit` reports 3 advisories (cross-spawn, dompurify, ws), unchanged since
-  C5; fixing them churns the lockfile, so it gets its own change. Before publishing the
+  *Follow-ups:* the 3 `npm audit` advisories open since C5 (cross-spawn, dompurify, ws) were
+  fixed in the next commit by updating just those packages; dompurify's floor is now ^3.5.1
+  (TRAILS never used the affected `SAFE_FOR_TEMPLATES` option). Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types
   stays ROADMAP Phase 8. The signed-in-auditor resume gap from C5 remains.
