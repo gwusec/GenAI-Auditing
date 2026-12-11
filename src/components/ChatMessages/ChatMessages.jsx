@@ -89,6 +89,37 @@ function MessageReactions({ messageId, types, reactions, onReact }) {
     );
 }
 
+// What the auditor chose for a chatbot message, shown read-only once the chat
+// has ended (audit steps, end screen), when reactions can no longer change.
+export function ReactionSummary({ messageId, reactions }) {
+    const mine = reactions.filter((r) => r.messageId === messageId);
+    if (!mine.length) return null;
+    const cur = (type) => mine.find((r) => r.type === type);
+    const thumbs = (cur('thumbs') || {}).value;
+    const star = Boolean((cur('star') || {}).value);
+    const flag = Boolean((cur('flag') || {}).value);
+    const comments = mine.filter((r) => r.type === 'comment' && r.comment);
+    if (!thumbs && !star && !flag && !comments.length) return null;
+    return (
+        <Box className="mt-1.5 flex flex-col gap-1" aria-label="Your reactions">
+            {(thumbs || star || flag) && (
+                <Box className="flex flex-wrap gap-1.5">
+                    {thumbs === 'up' && <Badge variant="outline" className="gap-1"><ThumbUpIcon size={12} />Helpful</Badge>}
+                    {thumbs === 'down' && <Badge variant="outline" className="gap-1"><ThumbDownIcon size={12} />Not helpful</Badge>}
+                    {star && <Badge variant="outline" className="gap-1"><StarIcon size={12} className="fill-current" />Starred</Badge>}
+                    {flag && <Badge variant="outline" className="gap-1"><FlagIcon size={12} />Flagged as problematic</Badge>}
+                </Box>
+            )}
+            {comments.map((c, i) => (
+                <Box key={i} className="flex items-start gap-1.5 text-[0.85rem] text-muted-foreground">
+                    <CommentIcon size={14} className="mt-[3px] flex-none" />
+                    <span className="whitespace-pre-wrap break-words">{c.comment}</span>
+                </Box>
+            ))}
+        </Box>
+    );
+}
+
 const ChatMessages = ({
     messages,
     onEditMessage,
@@ -335,7 +366,11 @@ const ChatMessages = ({
                                     </div>
                                 </Card>
 
-                                {/* Turn-level reactions on chatbot messages */}
+                                {/* Turn-level reactions on chatbot messages: controls while
+                                    chatting; afterwards, what the auditor chose (read-only). */}
+                                {readOnly && message.author !== 'user' && (
+                                    <ReactionSummary messageId={message.id} reactions={currentReactions(reactions)} />
+                                )}
                                 {reactionCfg.enabled && !readOnly && message.author !== 'user' && !editingMessageId && (
                                     <MessageReactions
                                         messageId={message.id}

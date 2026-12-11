@@ -689,7 +689,11 @@ the mapping is at the end.
   the Markdown, which can't span blocks). Highlights are now drawn and read through
   `tools/audit/sourceMarks.js` (each rendered text run knows its message offset; marks are
   drawn per block), with tests in `ChatMessages/highlighting.test.jsx`. The End Conversation
-  buttons now wrap their label. Run without Docker, the relay's default Ollama list starts
+  buttons now wrap their label. Also found while trying it, and caused by C4: once a chat
+  ended, the reaction buttons were hidden and nothing showed what the auditor had chosen
+  (the reactions were still saved and exported). After the chat, each chatbot reply now
+  shows the reactions read-only (`ReactionSummary` in `ChatMessages.jsx`), and the end
+  screen's summary counts them. Run without Docker, the relay's default Ollama list starts
   with `host.docker.internal`, which new studies default to and which doesn't resolve on a
   plain Mac; set `OLLAMA_URLS=http://localhost:11434` there (follow-up: a better default).
   Before publishing the

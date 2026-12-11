@@ -9,6 +9,7 @@ import { Label } from '../ui/label';
 import { Badge } from '../ui/badge';
 import ChatHistory from '../ChatHistory/ChatHistory';
 import { useSession } from '../../session/SessionContext';
+import { currentReactions } from '../../tools/audit/reactions';
 import styles from './ConversationHistory.module.css';
 
 // Question name -> title, from the study's SurveyJS schema (any depth).
@@ -47,7 +48,13 @@ const ConversationHistory = ({ conversation }) => {
     const schema = config?.evaluation?.questionnaire?.schema;
     const titles = questionTitles(schema);
 
+    // Reactions given during the chat (thumbs, star, flag, comments).
+    const reactions = currentReactions(
+        typeof conversation.getReactions === 'function' ? conversation.getReactions() : [],
+    );
+
     const nothingReported = highlights.length === 0
+        && reactions.length === 0
         && Object.keys(questionnaire).length === 0
         && Object.keys(legacyLikert).length === 0
         && Object.keys(legacyText).length === 0;
@@ -103,6 +110,11 @@ const ConversationHistory = ({ conversation }) => {
                         <Textarea rows={4} value={formatAnswer(value)} readOnly={true} className="mt-1" />
                     </div>
                 ))}
+                {reactions.length > 0 && (
+                    <Typography variant="body2" color="text.secondary" className="mb-3">
+                        Your reactions during the chat ({reactions.length}) are shown under the chatbot's replies above.
+                    </Typography>
+                )}
                 {nothingReported && (
                     <Typography variant="body1" align="center">
                         No audit responses provided.
