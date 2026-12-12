@@ -48,6 +48,16 @@
     /* Soft shadows (consumed by the SurveyJS --sjs-* bridge in Questionnaire.jsx) */
     --shadow-small: 0 1px 2px hsl(222 47% 11% / 0.08);
     --shadow-inner: inset 0 1px 2px hsl(222 47% 11% / 0.08);
+
+    /* Audit highlight colours (one per highlight, cycling) and their tint. */
+    --hl-0: 45 93% 55%;               /* amber */
+    --hl-1: 199 89% 56%;              /* sky */
+    --hl-2: 330 81% 62%;              /* pink */
+    --hl-3: 142 65% 45%;              /* green */
+    --hl-4: 262 83% 66%;              /* violet */
+    --hl-5: 24 94% 56%;               /* orange */
+    --hl-alpha: 0.32;
+    --hl-alpha-strong: 0.55;
   }
 
   .dark {
@@ -84,6 +94,15 @@
 
     --shadow-small: 0 1px 2px hsl(0 0% 0% / 0.5);
     --shadow-inner: inset 0 1px 2px hsl(0 0% 0% / 0.5);
+
+    --hl-0: 45 93% 58%;
+    --hl-1: 199 89% 62%;
+    --hl-2: 330 81% 68%;
+    --hl-3: 142 60% 52%;
+    --hl-4: 262 83% 72%;
+    --hl-5: 24 94% 62%;
+    --hl-alpha: 0.34;
+    --hl-alpha-strong: 0.58;
   }
 }
 

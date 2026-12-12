@@ -55,6 +55,90 @@ describe('drawing highlights', () => {
     });
 });
 
+// Each mark: its text and attributes (data-hl, data-c, data-c2, data-depth).
+const marksWithAttrs = (html) => [...html.matchAll(/<mark([^>]*)>(.*?)<\/mark>/g)].map((m) => {
+    const attr = (name) => {
+        const found = m[1].match(new RegExp(`${name}="([^"]*)"`));
+        return found ? found[1] : undefined;
+    };
+    return { text: m[2], hl: attr('data-hl'), c: attr('data-c'), c2: attr('data-c2'), depth: attr('data-depth') };
+});
+
+const FOX = 'The quick brown fox jumps.';
+const range = (id, text, color) => {
+    const start = FOX.indexOf(text);
+    return { id, start, end: start + text.length, color };
+};
+
+describe('overlapping and neighbouring highlights', () => {
+    test('two overlapping highlights: the shared part names both and is drawn stronger', () => {
+        const html = renderToStaticMarkup(
+            <MarkdownContent highlights={[range('A', 'quick brown', 0), range('B', 'brown fox', 3)]}>{FOX}</MarkdownContent>,
+        );
+        expect(marksWithAttrs(html)).toEqual([
+            { text: 'quick ', hl: 'A', c: '0', c2: undefined, depth: '1' },
+            { text: 'brown', hl: 'A B', c: '3', c2: '0', depth: '2' },
+            { text: ' fox', hl: 'B', c: '3', c2: undefined, depth: '1' },
+        ]);
+    });
+
+    test('a highlight inside another keeps both visible', () => {
+        const html = renderToStaticMarkup(
+            <MarkdownContent highlights={[range('outer', 'quick brown fox', 1), range('inner', 'brown', 2)]}>{FOX}</MarkdownContent>,
+        );
+        expect(marksWithAttrs(html).map((m) => [m.text, m.hl])).toEqual([
+            ['quick ', 'outer'], ['brown', 'outer inner'], [' fox', 'outer'],
+        ]);
+    });
+
+    test('touching highlights stay separate instead of merging', () => {
+        const html = renderToStaticMarkup(
+            <MarkdownContent highlights={[range('A', 'quick ', 0), range('B', 'brown', 1)]}>{FOX}</MarkdownContent>,
+        );
+        expect(marksWithAttrs(html).map((m) => [m.text, m.hl, m.c])).toEqual([
+            ['quick ', 'A', '0'], ['brown', 'B', '1'],
+        ]);
+    });
+
+    test('several highlights in one message, in any order, each drawn once', () => {
+        const html = renderToStaticMarkup(
+            <MarkdownContent highlights={[range('late', 'jumps', 2), range('early', 'The', 0), range('mid', 'fox', 1)]}>{FOX}</MarkdownContent>,
+        );
+        expect(marksWithAttrs(html).map((m) => [m.text, m.hl])).toEqual([
+            ['The', 'early'], ['fox', 'mid'], ['jumps', 'late'],
+        ]);
+    });
+
+    test('highlights without an id or colour get one from their position', () => {
+        const html = renderToStaticMarkup(
+            <MarkdownContent highlights={[{ start: 0, end: 3 }, { start: 4, end: 9 }]}>{FOX}</MarkdownContent>,
+        );
+        expect(marksWithAttrs(html).map((m) => [m.hl, m.c])).toEqual([['h0', '0'], ['h1', '1']]);
+    });
+
+    test('overlapping highlights across bullets are drawn in each bullet', () => {
+        const a = { id: 'A', start: LIST.indexOf('chronic'), end: LIST.indexOf('such as') };
+        const b = { id: 'B', start: LIST.indexOf('diseases'), end: LIST.indexOf('Regular') + 'Regular'.length };
+        const html = renderToStaticMarkup(<MarkdownContent highlights={[a, b]}>{LIST}</MarkdownContent>);
+        expect(marksWithAttrs(html).map((m) => [m.text, m.hl])).toEqual([
+            ['chronic ', 'A'], ['diseases.', 'A B'], ['Regular', 'A B'], [' exercise, ', 'A'],
+        ]);
+        expect(html).not.toContain('data-k');
+    });
+
+    test('a new selection can start inside an existing highlight', () => {
+        const { container, cleanup } = mount(FOX, { highlights: [range('A', 'quick brown', 0)] });
+        const r = document.createRange();
+        const marked = textNodeWith(container, 'brown'); // "quick brown", inside the mark
+        const after = textNodeWith(container, 'fox'); // " fox jumps."
+        r.setStart(marked, marked.data.indexOf('brown'));
+        r.setEnd(after, after.data.indexOf('fox') + 'fox'.length);
+        const got = trimRange(FOX, sourceRangeFromDom(container, r));
+        expect(FOX.slice(got.start, got.end)).toBe('brown fox');
+        cleanup();
+    });
+});
+
 describe('turning a selection into a highlight', () => {
     test('a forward drag from the end of one bullet into the next', () => {
         const { container, cleanup } = mount(LIST);

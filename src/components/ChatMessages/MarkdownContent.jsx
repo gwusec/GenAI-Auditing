@@ -33,37 +33,55 @@ const markdownComponents = {
     pre: ({ node, ...props }) => (
         <pre {...props} className={styles['block-code']} />
     ),
-    // Audit highlights.
-    'trails-audit-mark': ({ node, children, ...props }) => (
-        <mark {...props} className={styles['markdown-mark']}>
-            {children}
-        </mark>
-    ),
 };
 
 const BASE_PLUGINS = [rehypeRaw, [rehypeSanitize, sanitizeSchema]];
 const NO_HIGHLIGHTS = [];
 
+let lastNonce = 0;
+const newNonce = () => `m${Date.now().toString(36)}${(lastNonce++).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+// Audit highlights. Only marks made by rehypeSourceMarks in this render carry
+// this instance's nonce; a <trails-audit-mark> typed into the message itself
+// (e.g. by the model) shows as plain text, never as a highlight.
+function makeComponents(nonce) {
+    return {
+        ...markdownComponents,
+        'trails-audit-mark': ({ node, children, ...props }) => {
+            const { 'data-k': key, ...rest } = props;
+            if (key !== nonce) return <>{children}</>;
+            return (
+                <mark {...rest} className={styles['markdown-mark']}>
+                    {children}
+                </mark>
+            );
+        },
+    };
+}
+
 /**
  * @param {object} props
  * @param {string} props.children the message's Markdown
- * @param {Array<{start:number,end:number}>} [props.highlights] ranges of that
- *   Markdown to mark; a range may cross paragraphs or list items
+ * @param {Array<{id?:string,start:number,end:number,color?:number}>} [props.highlights]
+ *   ranges of that Markdown to mark; ranges may overlap and may cross
+ *   paragraphs or list items
  * @param {boolean} [props.annotate] tag rendered text with its offsets so a
  *   selection can be turned into a highlight (sourceRangeFromDom)
  */
 const MarkdownContent = ({ children, highlights = NO_HIGHLIGHTS, annotate = false }) => {
     const source = String(children ?? '');
+    const nonce = useMemo(newNonce, []);
+    const components = useMemo(() => makeComponents(nonce), [nonce]);
     const rehypePlugins = useMemo(() => (
         annotate || highlights.length
-            ? [[rehypeSourceMarks, { source, highlights, annotate }], ...BASE_PLUGINS]
+            ? [[rehypeSourceMarks, { source, highlights, annotate, nonce }], ...BASE_PLUGINS]
             : BASE_PLUGINS
-    ), [source, highlights, annotate]);
+    ), [source, highlights, annotate, nonce]);
     return (
         <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={rehypePlugins}
-            components={markdownComponents}
+            components={components}
         >
             {source}
         </ReactMarkdown>

@@ -9,7 +9,10 @@
 //                      run is tagged with where it starts in the message
 //                      (data-s), and highlighted parts are wrapped in
 //                      <trails-audit-mark> one block at a time, so a highlight
-//                      that crosses bullets is drawn in each of them.
+//                      that crosses bullets is drawn in each of them. Each
+//                      mark names the highlights it belongs to (data-hl), so
+//                      overlapping highlights stay distinguishable and one
+//                      highlight's marks can be found to scroll to or outline.
 //   sourceRangeFromDom turns a DOM selection back into message offsets using
 //                      those data-s tags (whichever way the mouse moved).
 //   trimRange          drops whitespace at either end of a range.
@@ -37,12 +40,25 @@ export function alignToSource(value, source, from, to) {
   return map;
 }
 
-/** Highlights as sorted, in-bounds {start, end} ranges of the source. */
+export const HIGHLIGHT_COLORS = 6;
+
+/**
+ * Highlights as in-bounds ranges of the source, in the order given (later ones
+ * are drawn on top). Each keeps an id (default: its position) and a colour
+ * index (default: its position, cycling through HIGHLIGHT_COLORS).
+ */
 function normalizeRanges(highlights, length) {
-  return (highlights || [])
-    .filter((h) => h && isInt(h.start) && isInt(h.end) && h.start < h.end && h.start >= 0 && h.end <= length)
-    .map((h) => ({ start: h.start, end: h.end }))
-    .sort((a, b) => a.start - b.start);
+  const out = [];
+  (highlights || []).forEach((h, i) => {
+    if (!h || !isInt(h.start) || !isInt(h.end) || h.start >= h.end || h.start < 0 || h.end > length) return;
+    out.push({
+      id: h.id != null && h.id !== '' ? String(h.id) : `h${i}`,
+      start: h.start,
+      end: h.end,
+      color: isInt(h.color) ? ((h.color % HIGHLIGHT_COLORS) + HIGHLIGHT_COLORS) % HIGHLIGHT_COLORS : i % HIGHLIGHT_COLORS,
+    });
+  });
+  return out;
 }
 
 function hasOffsets(node) {
@@ -51,34 +67,53 @@ function hasOffsets(node) {
 }
 
 /**
- * rehype plugin. Options: `source` (the exact string given to react-markdown),
- * `highlights` ([{start, end}] in source offsets), `annotate` (tag every text
- * run with data-s so selections can be mapped back; only needed where the
- * auditor can highlight).
+ * rehype plugin. Options:
+ *   source     the exact string given to react-markdown
+ *   highlights [{id?, start, end, color?}] in source offsets; ranges may overlap
+ *   annotate   tag every text run with data-s so selections can be mapped back
+ *              (only needed where the auditor can highlight)
+ *   nonce      stamped on every mark as data-k, so the renderer can tell real
+ *              highlights from <trails-audit-mark> typed into the message itself
+ *
+ * A mark's attributes: data-hl (ids of every highlight covering it, oldest
+ * first), data-c (colour of the newest one), data-c2 (colour of the one under
+ * it, where two or more overlap) and data-depth (how many overlap).
  */
-export function rehypeSourceMarks({ source, highlights = [], annotate = false } = {}) {
+export function rehypeSourceMarks({ source, highlights = [], annotate = false, nonce = '' } = {}) {
   return (tree) => {
     if (typeof source !== 'string') return;
     const ranges = normalizeRanges(highlights, source.length);
     if (!annotate && ranges.length === 0) return;
-    const marked = (p) => ranges.some((r) => r.start <= p && p < r.end);
+    // The highlights covering offset p, in the order given.
+    const covering = (p) => ranges.filter((r) => r.start <= p && p < r.end);
+    const keyOf = (list) => list.map((r) => r.id).join(' ');
+
+    const markProps = (list, s) => {
+      const top = list[list.length - 1];
+      const props = { dataHl: keyOf(list), dataC: top.color, dataDepth: list.length };
+      if (list.length > 1) props.dataC2 = list[list.length - 2].color;
+      if (nonce) props.dataK = nonce;
+      if (annotate) props.dataS = s;
+      return props;
+    };
 
     const split = (textNode) => {
       const { value } = textNode;
       const map = alignToSource(value, source, textNode.position.start.offset, textNode.position.end.offset);
       const pieces = [];
       for (let i = 0; i < value.length;) {
-        const mark = marked(map[i]);
+        const list = covering(map[i]);
+        const key = keyOf(list);
         let j = i + 1;
-        while (j < value.length && map[j] === map[j - 1] + 1 && marked(map[j]) === mark) j++;
-        pieces.push({ text: value.slice(i, j), s: map[i], mark });
+        while (j < value.length && map[j] === map[j - 1] + 1 && keyOf(covering(map[j])) === key) j++;
+        pieces.push({ text: value.slice(i, j), s: map[i], list });
         i = j;
       }
       const out = [];
       for (const p of pieces) {
         const text = { type: 'text', value: p.text };
-        if (p.mark) {
-          out.push({ type: 'element', tagName: 'trails-audit-mark', properties: annotate ? { dataS: p.s } : {}, children: [text] });
+        if (p.list.length) {
+          out.push({ type: 'element', tagName: 'trails-audit-mark', properties: markProps(p.list, p.s), children: [text] });
         } else if (annotate) {
           out.push({ type: 'element', tagName: 'span', properties: { dataS: p.s }, children: [text] });
         } else if (out.length && out[out.length - 1].type === 'text') {
@@ -138,4 +173,10 @@ export function trimRange(source, range) {
   while (start < end && /\s/.test(source[start])) start++;
   while (end > start && /\s/.test(source[end - 1])) end--;
   return start < end ? { start, end } : null;
+}
+
+/** CSS selector for every mark of one highlight. */
+export function highlightSelector(id) {
+  const value = String(id).replace(/["\\]/g, '\\$&');
+  return `[data-hl~="${value}"]`;
 }

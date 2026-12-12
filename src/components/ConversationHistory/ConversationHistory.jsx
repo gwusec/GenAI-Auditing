@@ -1,13 +1,15 @@
 // ConversationHistory — the read-only summary of a completed conversation: the
 // transcript with the auditor's highlights, and what they reported.
-import React from 'react';
-import { Typography, Box } from '../ui/layout';
+import React, { useRef } from 'react';
+import { Typography } from '../ui/layout';
 import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import { Label } from '../ui/label';
-import { Badge } from '../ui/badge';
 import ChatHistory from '../ChatHistory/ChatHistory';
+import HighlightList from '../AuditFlow/HighlightList';
+import useHighlightFocus from '../AuditFlow/useHighlightFocus';
+import { keyHighlights } from '../../tools/audit/spanHighlights';
 import { useSession } from '../../session/SessionContext';
 import { currentReactions } from '../../tools/audit/reactions';
 import styles from './ConversationHistory.module.css';
@@ -34,6 +36,8 @@ const formatAnswer = (value) => (
 
 const ConversationHistory = ({ conversation }) => {
     const { config } = useSession();
+    const transcriptRef = useRef(null);
+    const { focusHighlight, hoverHighlight } = useHighlightFocus(transcriptRef);
     if (!conversation) {
         return null;
     }
@@ -64,11 +68,13 @@ const ConversationHistory = ({ conversation }) => {
             <Typography variant="h6" gutterBottom align="center" className={styles['header']}>
                 Completed Conversation
             </Typography>
-            <ChatHistory
-                conversationId={conversation.id}
-                enableHighlighting={false}
-                highlights={highlights}
-            />
+            <div ref={transcriptRef}>
+                <ChatHistory
+                    conversationId={conversation.id}
+                    enableHighlighting={false}
+                    highlights={highlights}
+                />
+            </div>
             <Card className="free-response p-6 mb-4 rounded-md">
                 <Typography variant="h6" gutterBottom align="center">
                     Your reported details
@@ -78,11 +84,13 @@ const ConversationHistory = ({ conversation }) => {
                         <Typography variant="subtitle1" gutterBottom>
                             Highlighted Passages
                         </Typography>
-                        <Box className="flex flex-wrap gap-2 mb-4">
-                            {highlights.map((highlight, index) => (
-                                <Badge key={index}>{highlight.quotedText || highlight.text}</Badge>
-                            ))}
-                        </Box>
+                        <HighlightList
+                            className="mb-4"
+                            highlights={keyHighlights(highlights)}
+                            readOnly
+                            onFocusHighlight={focusHighlight}
+                            onHoverHighlight={hoverHighlight}
+                        />
                     </>
                 )}
                 {Object.keys(questionnaire).length > 0 && (

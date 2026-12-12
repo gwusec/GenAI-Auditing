@@ -6,6 +6,9 @@ import {
   resolveHighlights,
   migrateLegacyHighlight,
   toRenderableHighlight,
+  keyHighlights,
+  nextHighlightColor,
+  newHighlightId,
 } from '../audit/spanHighlights';
 
 const CANON = 'The quick brown fox jumps.';
@@ -104,5 +107,43 @@ describe('toRenderableHighlight', () => {
     expect(typeof out.text).toBe('string');
     expect(Number.isInteger(out.startIndex)).toBe(true);
     expect(toRenderableHighlight(null)).toBeNull();
+  });
+});
+
+describe('highlight ids, colours and list entries', () => {
+  test('keyHighlights gives each highlight an id, colour, number and display text', () => {
+    const keyed = keyHighlights([
+      { id: 'a', messageId: 'm1', text: '**bold** words', startIndex: 0, displayText: 'bold  words', color: 4 },
+      { messageId: 'm1', quotedText: 'fox', startOffset: 16, endOffset: 19 },
+    ]);
+    expect(keyed.map((h) => [h.id, h.color, h.number, h.shownText])).toEqual([
+      ['a', 4, 1, 'bold words'],
+      ['h1', 1, 2, 'fox'],
+    ]);
+    expect(keyed[1]).toMatchObject({ text: 'fox', startIndex: 16 });
+  });
+
+  test('nextHighlightColor picks the first unused colour, then cycles', () => {
+    expect(nextHighlightColor([])).toBe(0);
+    expect(nextHighlightColor([{ color: 0 }, { color: 2 }])).toBe(1);
+    const all = [0, 1, 2, 3, 4, 5].map((color) => ({ color }));
+    expect(nextHighlightColor(all)).toBe(0);
+    expect(nextHighlightColor([...all, { color: 0 }])).toBe(1);
+  });
+
+  test('newHighlightId is unique', () => {
+    const ids = new Set(Array.from({ length: 50 }, newHighlightId));
+    expect(ids.size).toBe(50);
+  });
+
+  test('saving a live highlight keeps its id, colour, comment and on-screen text', () => {
+    const saved = migrateLegacyHighlight({
+      id: 'x1', messageId: 'm1', text: 'quick', startIndex: 4,
+      displayText: 'quick', explanation: 'stereotype', color: 3,
+    });
+    expect(saved).toEqual({
+      id: 'x1', messageId: 'm1', startOffset: 4, endOffset: 9, quotedText: 'quick',
+      displayText: 'quick', explanation: 'stereotype', label: null, color: 3,
+    });
   });
 });

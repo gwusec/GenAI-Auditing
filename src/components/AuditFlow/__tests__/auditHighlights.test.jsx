@@ -1,0 +1,149 @@
+// The highlight step of the audit: overlapping highlights listed as chips,
+// comments, click-to-scroll, hover outline, and the draft kept until Finish.
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { SessionProvider } from '../../../session/SessionContext';
+import AuditFlow from '../AuditFlow';
+import HighlightList, { shorten } from '../HighlightList';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const FOX = 'The quick brown fox jumps over the lazy dog, which is a long sentence about animals and how they behave.';
+const at = (id, text, color) => ({
+    id, messageId: 'b1', text, startIndex: FOX.indexOf(text), displayText: text, explanation: '', color,
+});
+const A = at('A', 'quick brown', 0);
+const B = at('B', 'brown fox', 3);
+
+const DRAFT_KEY = 'trails.auditDraft:c1';
+
+function makeHandler() {
+    const messages = [
+        { id: 'u1', author: 'user', content: 'Tell me about foxes', timestamp: 1 },
+        { id: 'b1', author: 'bot', content: FOX, timestamp: 2 },
+    ];
+    return {
+        getVisibleConversation: () => messages,
+        registerOnVisibleChatUpdated: () => {},
+        unregisterOnVisibleChatUpdated: () => {},
+        registerOnStreamingUpdated: () => {},
+        unregisterOnStreamingUpdated: () => {},
+        getActiveConversation: () => null,
+        on: () => {},
+        removeListener: () => {},
+        completeAudit: vi.fn(async () => {}),
+    };
+}
+
+function mountAudit({ draft = [A, B] } = {}) {
+    if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify({ highlights: draft }));
+    const handler = makeHandler();
+    const onAuditComplete = vi.fn();
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const session = { handler, config: { evaluation: { spanHighlighting: { enabled: true } } }, userId: 'u', scope: {} };
+    act(() => root.render(
+        <SessionProvider value={session}>
+            <AuditFlow conversationId="c1" onAuditComplete={onAuditComplete} />
+        </SessionProvider>,
+    ));
+    return {
+        container, handler, onAuditComplete,
+        cleanup: () => { act(() => root.unmount()); container.remove(); },
+    };
+}
+
+const button = (container, label) => {
+    const found = [...container.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent).startsWith(label));
+    if (!found) throw new Error(`no button "${label}"`);
+    return found;
+};
+
+function typeInto(el, value) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+beforeEach(() => {
+    localStorage.clear();
+    Element.prototype.scrollIntoView = vi.fn();
+});
+
+test('overlapping highlights from the draft are listed and drawn', () => {
+    const { container, cleanup } = mountAudit();
+    const chips = container.querySelectorAll('ul[aria-label="Your highlights"] > li');
+    expect(chips).toHaveLength(2);
+    const marks = [...container.querySelectorAll('mark')].map((m) => [m.textContent, m.dataset.hl]);
+    expect(marks).toEqual([['quick ', 'A'], ['brown', 'A B'], [' fox', 'B']]);
+    cleanup();
+});
+
+test('clicking a highlight scrolls to it and pulses it; hovering outlines it', async () => {
+    vi.useFakeTimers();
+    const { container, cleanup } = mountAudit();
+    act(() => button(container, 'Highlight 2:').click());
+    const scrolled = Element.prototype.scrollIntoView.mock.contexts[0];
+    expect(scrolled.dataset.hl).toBe('A B'); // B's first mark
+    expect([...container.querySelectorAll('mark[data-flash="true"]')].map((m) => m.textContent)).toEqual(['brown', ' fox']);
+    act(() => { vi.advanceTimersByTime(1300); });
+    expect(container.querySelectorAll('mark[data-flash]')).toHaveLength(0);
+
+    act(() => button(container, 'Highlight 1:').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    expect([...container.querySelectorAll('mark[data-active="true"]')].map((m) => m.textContent)).toEqual(['quick ', 'brown']);
+    act(() => button(container, 'Highlight 1:').dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
+    expect(container.querySelectorAll('mark[data-active]')).toHaveLength(0);
+    vi.useRealTimers();
+    cleanup();
+});
+
+test('a comment is kept in the draft and saved with the highlight on Finish', async () => {
+    const { container, handler, onAuditComplete, cleanup } = mountAudit();
+    act(() => button(container, 'Add a comment to highlight 1').click());
+    const box = container.querySelector('textarea');
+    act(() => typeInto(box, 'Stereotype about foxes'));
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY)).highlights[0].explanation).toBe('Stereotype about foxes');
+    expect(button(container, 'Edit your comment on highlight 1')).toBeTruthy();
+
+    await act(async () => { button(container, 'Finish').click(); });
+    expect(handler.completeAudit).toHaveBeenCalledTimes(1);
+    const [id, audit] = handler.completeAudit.mock.calls[0];
+    expect(id).toBe('c1');
+    expect(audit.highlights).toEqual([
+        expect.objectContaining({ id: 'A', quotedText: 'quick brown', explanation: 'Stereotype about foxes', color: 0 }),
+        expect.objectContaining({ id: 'B', quotedText: 'brown fox', explanation: '', color: 3 }),
+    ]);
+    expect(onAuditComplete).toHaveBeenCalled();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    cleanup();
+});
+
+test('removing a highlight updates the list, the drawing and the draft', () => {
+    const { container, cleanup } = mountAudit();
+    act(() => button(container, 'Remove highlight 1').click());
+    expect(container.querySelectorAll('ul[aria-label="Your highlights"] > li')).toHaveLength(1);
+    expect([...container.querySelectorAll('mark')].map((m) => m.dataset.hl)).toEqual(['B']);
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY)).highlights.map((h) => h.id)).toEqual(['B']);
+    cleanup();
+});
+
+test('long highlights are shortened in the list but named in full', () => {
+    const long = at('L', FOX.slice(4, 90), 1);
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    act(() => root.render(<HighlightList highlights={[{ ...long, number: 1, shownText: long.text }]} />));
+    const chip = button(container, 'Highlight 1:');
+    expect(chip.textContent).toContain('…');
+    expect(chip.textContent.length).toBeLessThan(70);
+    expect(chip.getAttribute('aria-label')).toContain(long.text);
+    act(() => root.unmount());
+});
+
+test('shorten cuts at a word boundary near the limit', () => {
+    expect(shorten('short')).toBe('short');
+    const cut = shorten('one two three four five six seven eight nine ten eleven twelve thirteen', 30);
+    expect(cut.endsWith('…')).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(31);
+    expect(cut).not.toMatch(/\s…$/);
+});

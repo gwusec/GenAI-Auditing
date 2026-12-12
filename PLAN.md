@@ -283,7 +283,7 @@ account can hold*, not two separate account types.
 - **[15] Timer** (see C) — the runtime countdown itself isn't firing.
 - **[16] Principles / sidebar message** (see C) — the runtime rendering side.
 
-### E. Audit & highlighting  (bugs + extends EVAL-3)
+### E. Audit & highlighting  (bugs + extends EVAL-3) — [17]–[19] done 2026-12-12 (ROADMAP Phase 4)
 - **[17] Highlighting is broken.** Overlapping highlights aren't visually distinguishable;
   add an **optional comment per highlight**; multi-point (multi-span) highlighting doesn't
   highlight correctly.

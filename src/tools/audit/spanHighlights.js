@@ -7,7 +7,12 @@
 // (resolved:false), never silently rendered.
 //
 // Pure module: no React, no DOM. Highlight shape:
-//   { messageId, startOffset, endOffset, quotedText, explanation, label }
+//   { id, messageId, startOffset, endOffset, quotedText, displayText,
+//     explanation, label, color }
+// `explanation` is the auditor's optional comment; `displayText` is the text
+// as it looked on screen (no Markdown symbols); `id` and `color` keep a
+// highlight's identity and colour stable while it is listed and drawn.
+// Highlights may overlap.
 
 const isInt = (n) => Number.isInteger(n);
 
@@ -98,7 +103,7 @@ export function migrateLegacyHighlight(legacy) {
   const start = isInt(legacy.startIndex) ? legacy.startIndex
     : isInt(legacy.startOffset) ? legacy.startOffset : 0;
   const text = legacy.text != null ? legacy.text : (legacy.quotedText != null ? legacy.quotedText : '');
-  return {
+  const out = {
     messageId: legacy.messageId,
     startOffset: start,
     endOffset: start + text.length,
@@ -106,4 +111,45 @@ export function migrateLegacyHighlight(legacy) {
     explanation: legacy.explanation != null ? legacy.explanation : '',
     label: legacy.label != null ? legacy.label : null,
   };
+  if (legacy.id != null) out.id = legacy.id;
+  if (typeof legacy.displayText === 'string' && legacy.displayText) out.displayText = legacy.displayText;
+  if (isInt(legacy.color)) out.color = legacy.color;
+  return out;
+}
+
+export const HIGHLIGHT_COLOR_COUNT = 6;
+
+/** A new highlight id. */
+export function newHighlightId() {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  return `h-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** The first colour no current highlight uses (cycling once all are used). */
+export function nextHighlightColor(highlights) {
+  const used = new Set((highlights || []).map((h) => h && h.color).filter(isInt));
+  for (let c = 0; c < HIGHLIGHT_COLOR_COUNT; c++) if (!used.has(c)) return c;
+  return (highlights || []).length % HIGHLIGHT_COLOR_COUNT;
+}
+
+/**
+ * Highlights of either shape, ready to list and draw: each gets an `id`
+ * (saved, or its position), a `color`, a 1-based `number`, the text to show
+ * in a list (`shownText`) and the legacy `text`/`startIndex`.
+ * @param {Array} highlights
+ * @returns {Array}
+ */
+export function keyHighlights(highlights) {
+  return (highlights || []).filter(Boolean).map((h, i) => {
+    const r = toRenderableHighlight(h);
+    const shown = (typeof h.displayText === 'string' && h.displayText) || r.text || '';
+    return {
+      ...r,
+      id: h.id != null && h.id !== '' ? String(h.id) : `h${i}`,
+      color: isInt(h.color) ? h.color % HIGHLIGHT_COLOR_COUNT : i % HIGHLIGHT_COLOR_COUNT,
+      number: i + 1,
+      shownText: shown.replace(/\s+/g, ' ').trim(),
+    };
+  });
 }

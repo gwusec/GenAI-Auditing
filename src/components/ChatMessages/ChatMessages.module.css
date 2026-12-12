@@ -169,25 +169,54 @@
     overflow: auto;
 }
 
-/* rename as .chatMessages__highlight; Element: Styles highlighted text. */
-.highlight {
-    background-color: yellow;
+/* Audit highlights (see tools/audit/sourceMarks). data-c picks the newest
+   highlight's colour; where highlights overlap (data-depth > 1) the tint is
+   stronger and the one underneath shows as a thick underline (data-c2), so
+   each highlight stays distinguishable without relying on colour alone. */
+.markdown-mark {
+    --hl: var(--hl-0);
+    --hl2: var(--hl-0);
+    background-color: hsl(var(--hl) / var(--hl-alpha));
     color: inherit;
-    display: inline;
-    padding: 0 !important;
-    margin: 0 !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    border: none !important;
+    border-radius: 2px;
+    padding: 0;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    transition: outline-color 120ms ease;
+    outline: 2px solid transparent;
+    outline-offset: 1px;
+}
+.markdown-mark[data-c="1"] { --hl: var(--hl-1); }
+.markdown-mark[data-c="2"] { --hl: var(--hl-2); }
+.markdown-mark[data-c="3"] { --hl: var(--hl-3); }
+.markdown-mark[data-c="4"] { --hl: var(--hl-4); }
+.markdown-mark[data-c="5"] { --hl: var(--hl-5); }
+.markdown-mark[data-c2="0"] { --hl2: var(--hl-0); }
+.markdown-mark[data-c2="1"] { --hl2: var(--hl-1); }
+.markdown-mark[data-c2="2"] { --hl2: var(--hl-2); }
+.markdown-mark[data-c2="3"] { --hl2: var(--hl-3); }
+.markdown-mark[data-c2="4"] { --hl2: var(--hl-4); }
+.markdown-mark[data-c2="5"] { --hl2: var(--hl-5); }
+.markdown-mark[data-depth]:not([data-depth="1"]) {
+    background-color: hsl(var(--hl) / var(--hl-alpha-strong));
+    box-shadow: inset 0 -3px 0 hsl(var(--hl2));
+}
+/* One highlight's marks while its entry in the list is hovered or focused. */
+.markdown-mark[data-active="true"] {
+    outline-color: hsl(var(--foreground) / 0.7);
+}
+/* Brief pulse after clicking a highlight in the list scrolls to it. */
+.markdown-mark[data-flash="true"] {
+    animation: markFlash 1.2s ease-out;
+}
+@keyframes markFlash {
+    0%, 40% { outline-color: hsl(var(--foreground)); background-color: hsl(var(--hl) / 0.85); }
+    100% { outline-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .markdown-mark[data-flash="true"] { animation: none; outline-color: hsl(var(--foreground)); }
 }
 
-/* .highlightContainer; .chatMessages__highlightContainer; Element: Container for highlighted text and handles. */
-
-/* .highlightHandle; .chatMessages__highlightHandle; Element: Styles the handle for resizing highlights. */
-
-/* .highlightHandleStart; .chatMessages__highlightHandle--start; Modifier: Positions the start handle. */
-
-/* .highlightHandleEnd; .chatMessages__highlightHandle--end; Modifier: Positions the end handle. */
 
 /* .edit-button; .chatMessages__editButton; Element: Styles the edit button within messages.*/
 /* Blinking caret shown at the end of a streaming reply while tokens arrive. */
