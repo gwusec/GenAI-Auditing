@@ -70,6 +70,11 @@ export class IndexedDBStore extends BaseConversationStore {
   async addConversation(conversation) {
     return this.db.conversations.add(conversation);
   }
+
+  /** Delete every conversation in this database (the demo starts each visit fresh). */
+  async clear() {
+    await this.db.conversations.clear();
+  }
 }
 
 export default IndexedDBStore;

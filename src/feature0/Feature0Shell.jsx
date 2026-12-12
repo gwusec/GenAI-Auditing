@@ -25,6 +25,7 @@ import { useBackend, useRelayConfig } from '../backend/TrailsContext';
 import { createDemoConversationStore } from '../backend';
 import { deriveRuntimeConfig, createDemoStudyConfig } from '../tools/studyConfig';
 import { matchPath, useLocation, useNavigate } from '../router';
+import { timerStorageKeys } from '../tools/ChatTimerSystem';
 
 export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
   try {
@@ -175,6 +176,35 @@ function PreviewSession({ studyId, appProps }) {
   return <StudySession appProps={appProps} onExit={leave} />;
 }
 
+// The demo's conversations and timer are saved in this browser under one scope.
+const DEMO_SCOPE = Object.freeze({ studyId: 'demo' });
+const DEMO_USER = 'demo-guest';
+
+// Each visit to the demo starts fresh, so a demo someone left earlier (often with
+// its time used up) isn't resumed. A refresh in the same tab keeps the
+// conversation; "Exit demo" ends the visit. The visit is marked in sessionStorage,
+// which lasts as long as the tab.
+const DEMO_VISIT_KEY = 'trails.demoVisit';
+
+async function startDemoVisit(store) {
+  try {
+    if (sessionStorage.getItem(DEMO_VISIT_KEY)) return;
+  } catch (_) { /* no sessionStorage: every load is a new visit */ }
+  try {
+    await store.clear();
+    localStorage.removeItem(timerStorageKeys({ ...DEMO_SCOPE, userId: DEMO_USER }).key);
+  } catch (err) {
+    console.warn('Could not clear the previous demo; it may resume.', err);
+  }
+  // Marked only after clearing, so a second start (React's development double
+  // effects) can't let the session open before the old demo is gone.
+  try { sessionStorage.setItem(DEMO_VISIT_KEY, '1'); } catch (_) { /* see above */ }
+}
+
+function endDemoVisit() {
+  try { sessionStorage.removeItem(DEMO_VISIT_KEY); } catch (_) { /* nothing to end */ }
+}
+
 /** /demo — the public demo: no account, no code, its own database in this browser. */
 function DemoSession({ appProps }) {
   const navigate = useNavigate();
@@ -185,6 +215,13 @@ function DemoSession({ appProps }) {
   const canUseRelay = backend.kind !== 'supabase' || Boolean(user && !user.isAnonymous);
   const { relayConfig, loading } = useRelayConfig({ enabled: canUseRelay });
   const store = useMemo(() => createDemoConversationStore(), []);
+  const [visitReady, setVisitReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    startDemoVisit(store).then(() => { if (!cancelled) setVisitReady(true); });
+    return () => { cancelled = true; };
+  }, [store]);
+  const exit = () => { endDemoVisit(); navigate('/'); };
   const studyConfig = useMemo(
     () => createDemoStudyConfig({ ollamaServers: relayConfig?.ollamaServers }),
     [relayConfig],
@@ -206,7 +243,7 @@ function DemoSession({ appProps }) {
     return () => { cancelled = true; };
   }, [loading, inBrowser]);
 
-  if (loading || (inBrowser && !gpu)) return <Loading />;
+  if (loading || !visitReady || (inBrowser && !gpu)) return <Loading />;
   if (inBrowser && !gpu.ok) {
     return (
       <Centered>
@@ -214,14 +251,14 @@ function DemoSession({ appProps }) {
         <p className="mt-3 text-sm text-muted-foreground">
           The demo runs a small AI model inside your browser, which needs WebGPU. {gpu.reason}
         </p>
-        <Button className="mt-5" onClick={() => navigate('/')}>Back to the start page</Button>
+        <Button className="mt-5" onClick={exit}>Back to the start page</Button>
       </Centered>
     );
   }
   return (
     <>
-      <ExitBar label="Exit demo" onExit={() => navigate('/')} />
-      <AuditSession {...appProps} key="demo" store={store} relayClient={backend.relay} scope={{ studyId: 'demo' }} userId="demo-guest" config={config} />
+      <ExitBar label="Exit demo" onExit={exit} />
+      <AuditSession {...appProps} key="demo" store={store} relayClient={backend.relay} scope={DEMO_SCOPE} userId={DEMO_USER} config={config} />
     </>
   );
 }

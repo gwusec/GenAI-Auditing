@@ -24,6 +24,21 @@ function readStorage(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; }
 }
 
+/**
+ * Where a session's clock is saved in localStorage. Each auditor session gets its
+ * own clock; `legacyKey` is the older per-study key, read once so a session that
+ * was in progress keeps its time.
+ * @param {{studyId?: string|null, sessionId?: string|null, userId?: string|null}} who
+ * @returns {{key: string, legacyKey: string|null}}
+ */
+export function timerStorageKeys({ studyId = null, sessionId = null, userId = null } = {}) {
+  const legacyKey = studyId && userId ? `chatTimerState:${studyId}:${userId}` : null;
+  const key = studyId && userId
+    ? (sessionId ? `chatTimerState:${studyId}:${sessionId}:${userId}` : legacyKey)
+    : 'chatTimerState';
+  return { key, legacyKey };
+}
+
 class ChatTimerSystem {
   /**
    * @param {object} config runtime config timer keys (deriveRuntimeConfig), plus

@@ -706,6 +706,11 @@ the mapping is at the end.
   server is added to `OLLAMA_URLS`, Supabase visitors still get the in-browser model; giving
   them the server needs an anonymous sign-in for the demo and a way to pass the server
   without listing it publicly.
+  Also: the demo kept its conversation and timer in the browser, so someone coming back
+  after leaving a demo partway through landed on "You have reached the time limit" with the
+  old chat. Each visit now starts fresh (`startDemoVisit` in `Feature0Shell.jsx` clears the
+  `trailsDemo` database and the demo's timer); a refresh in the same tab keeps the
+  conversation, and "Exit demo" ends the visit.
   Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types

@@ -15,7 +15,7 @@ import { createReplayStore } from './tools/stores/MemoryStore';
 import { SessionProvider } from './session/SessionContext';
 import ChatBox from './components/ChatBox/ChatBox';
 import ErrorDialog from './components/ErrorDialog';
-import ChatTimerSystem from './tools/ChatTimerSystem';
+import ChatTimerSystem, { timerStorageKeys } from './tools/ChatTimerSystem';
 import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from './tools/principles';
 import { Typography } from './components/ui/layout';
 import { Alert } from './components/ui/alert';
@@ -89,11 +89,8 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
     // The timer's clock is saved per session (a new session starts a new clock);
     // the older per-study key is read once so a session in progress keeps its time.
     const timerSystem = useMemo(() => {
-        const legacyKey = studyId && userId ? `chatTimerState:${studyId}:${userId}` : null;
-        const timerStorageKey = studyId && userId
-            ? (sessionId ? `chatTimerState:${studyId}:${sessionId}:${userId}` : legacyKey)
-            : 'chatTimerState';
-        return new ChatTimerSystem({ ...config, timerStorageKey, timerLegacyStorageKey: legacyKey });
+        const { key, legacyKey } = timerStorageKeys({ studyId, sessionId, userId });
+        return new ChatTimerSystem({ ...config, timerStorageKey: key, timerLegacyStorageKey: legacyKey });
     }, [config, studyId, sessionId, userId]);
     // Stop a replaced or unmounted timer system's intervals.
     useEffect(() => () => timerSystem.cleanup(), [timerSystem]);
