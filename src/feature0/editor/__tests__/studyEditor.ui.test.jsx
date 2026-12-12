@@ -1,0 +1,180 @@
+// [1] The study editor as an investigator meets it, through the real routes
+// (/studies/:id/:section): the grouped menu with ✓ / problem counts, Back and
+// Next, the questionnaire in its own section, and Review & share.
+
+import 'fake-indexeddb/auto';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import Feature0Shell from '../../Feature0Shell';
+import { TrailsProvider } from '../../../backend/TrailsContext';
+import { RouterProvider } from '../../../router';
+import { MockAuthProvider } from '../../../tools/auth';
+import { MockStudyService } from '../../../tools/studies';
+import { MockSessionService } from '../../../tools/sessions';
+import { createDefaultStudyConfig } from '../../../tools/studyConfig';
+import { getTemplate } from '../../../tools/templates';
+
+const OLLAMA = 'http://localhost:11434';
+
+let container = null;
+let root = null;
+let studyId = null;
+
+async function openEditor(section, { questionnaire = getTemplate('fairness') } = {}) {
+  const backend = {
+    kind: 'local',
+    auth: new MockAuthProvider(),
+    studies: new MockStudyService(),
+    sessions: new MockSessionService(),
+    conversations: null,
+    relay: {
+      baseUrl: '',
+      authHeaders: async () => ({}),
+      fetch: vi.fn(async () => ({ ok: true, json: async () => ({ models: [{ name: 'llama3.1' }], status: { ok: true, message: 'Connected' } }) })),
+      getRelayConfig: vi.fn(async () => ({ ollamaServers: [OLLAMA] })),
+    },
+  };
+  const user = await backend.auth.signUp({ email: 'investigator@example.test', password: 'test-password-1' });
+  const config = createDefaultStudyConfig();
+  config.models = [{ ...config.models[0], baseUrl: OLLAMA }];
+  config.evaluation.questionnaire.schema = questionnaire;
+  const study = await backend.studies.createStudy(user.id, { title: 'Loan advice', config });
+  studyId = study.id;
+
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <TrailsProvider config={{ backend: 'local' }} backend={backend}>
+        <RouterProvider mode="memory" initialPath={`/studies/${study.id}/${section}`}>
+          <Feature0Shell appProps={{ config: {} }} />
+        </RouterProvider>
+      </TrailsProvider>,
+    );
+  });
+  await settled(() => container.querySelector('h2'));
+}
+
+async function settled(find) {
+  for (let i = 0; i < 50; i++) {
+    const found = find();
+    if (found) return found;
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  }
+  throw new Error(`Not found. The page shows: ${container.textContent}`);
+}
+
+const $ = (sel) => container.querySelector(sel);
+const $$ = (sel) => [...container.querySelectorAll(sel)];
+const heading = () => $('h2').textContent;
+const button = (text) => $$('button').find((b) => b.textContent.trim() === text);
+const navItem = (label) => $$('nav[aria-label="Study setup sections"] button').find((b) => b.textContent.startsWith(label));
+const click = async (el) => { await act(async () => { el.click(); }); };
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  sessionStorage.clear();
+  window.scrollTo = vi.fn();
+  if (!globalThis.ResizeObserver) {
+    globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  }
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe('the study editor', () => {
+  test('groups its sections as Set up / Collect / Launch, each marked ✓ when it has no problems', async () => {
+    await openEditor('details');
+    const groups = $$('nav[aria-label="Study setup sections"] [role=group]');
+    expect(groups.map((g) => g.querySelector('p').textContent)).toEqual(['Set up', 'Collect', 'Launch']);
+    expect(groups.map((g) => [...g.querySelectorAll('button')].map((b) => b.textContent))).toEqual([
+      ['Details', 'Model', 'Conversation'],
+      ['Audit steps', 'Questionnaire'],
+      ['Consent & completion', 'Review & share'],
+    ]);
+    expect($$('nav [aria-label="No issues"]')).toHaveLength(7);
+    expect(heading()).toBe('Details');
+    expect(navItem('Details').getAttribute('aria-current')).toBe('page');
+  });
+
+  test('Back and Next walk through the sections in menu order', async () => {
+    await openEditor('details');
+    expect($$('button').some((b) => b.textContent.startsWith('Back:'))).toBe(false);
+    await click(button('Next: Model'));
+    expect(heading()).toBe('Model');
+    await click(button('Next: Conversation'));
+    await click(button('Next: Audit steps'));
+    await click(button('Next: Questionnaire'));
+    expect(heading()).toBe('Questionnaire');
+    await click(button('Back: Audit steps'));
+    expect(heading()).toBe('Audit steps');
+    expect(window.scrollTo).toHaveBeenCalled();
+  });
+
+  test('the questionnaire has its own section; turning it off shows Off in the menu and in Audit steps', async () => {
+    await openEditor('questionnaire');
+    expect($$('li[data-question]')).toHaveLength(3);
+    expect(button('Save').disabled).toBe(true);
+
+    await click($('[role=switch][aria-label="Ask a questionnaire after each conversation"]'));
+    expect($$('li[data-question]')).toHaveLength(0);
+    expect(navItem('Questionnaire').textContent).toBe('QuestionnaireOff');
+    expect(button('Save').disabled).toBe(false);
+
+    await click(navItem('Audit steps'));
+    const questionnaireSwitch = $$('li').find((li) => li.textContent.includes('Answer a questionnaire')).querySelector('[role=switch]');
+    expect(questionnaireSwitch.getAttribute('aria-checked')).toBe('false');
+  });
+
+  test('an empty questionnaire is counted against the Questionnaire section', async () => {
+    await openEditor('audit', { questionnaire: null });
+    expect(navItem('Questionnaire').querySelector('[aria-label="1 issue"]')).not.toBeNull();
+    expect(navItem('Review & share').querySelector('[aria-label="No issues"]')).toBeNull();
+    expect(button('Edit the questions')).toBeTruthy();
+    await click(button('Edit the questions'));
+    expect(heading()).toBe('Questionnaire');
+    expect(container.textContent).toMatch(/turned on but has no questions/);
+  });
+
+  test('Review & share summarizes the whole study, links to each section, and opens it', async () => {
+    await openEditor('share');
+    expect(heading()).toBe('Review & share');
+    const summary = (section) => $(`[data-summary="${section}"]`).textContent;
+    expect(summary('details')).toContain('Loan advice');
+    expect(summary('model')).toContain('llama3.1');
+    expect(summary('model')).toContain(OLLAMA);
+    expect(summary('questionnaire')).toContain('Fairness audit: 3 questions on 1 page');
+    expect(summary('audit')).toContain('Highlight problem phrases');
+    expect(button('Open study').disabled).toBe(false);
+    expect($$('button').some((b) => b.textContent.startsWith('Next:'))).toBe(false);
+
+    await click($('button[aria-label="Edit Conversation"]'));
+    expect(heading()).toBe('Conversation');
+  });
+
+  test('the draft carries across sections until saved', async () => {
+    await openEditor('details');
+    const title = $('#study-title');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(title, 'Loan advice, round 2');
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(navItem('Review & share'));
+    expect($('[data-summary="details"]').textContent).toContain('Loan advice, round 2');
+    expect(button('Open study').disabled).toBe(true);
+    expect(container.textContent).toContain('Save your changes first.');
+    await click(button('Save'));
+    await settled(() => button('Save').disabled && button('Open study') && !button('Open study').disabled);
+  });
+
+  test('an unknown section opens Details', async () => {
+    await openEditor('nonsense');
+    expect(heading()).toBe('Details');
+    expect(studyId).toBeTruthy();
+  });
+});

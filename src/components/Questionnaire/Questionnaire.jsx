@@ -19,7 +19,17 @@ import { sanitizeSurveySchema } from '../../tools/audit/questionnaire';
 const SURVEY_THEME_VARS = {
   '--sjs-font-family': '"Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
   '--sjs-corner-radius': '10px',
-  '--sjs-base-unit': '8px',
+  // Sized to sit beside the transcript: SurveyJS's stock 32px survey title and
+  // 16px questions on 8px spacing crowded the audit screen ([20]).
+  '--sjs-base-unit': '7px',
+  '--sjs-font-size': '15px',
+  '--sjs-font-surveytitle-size': '20px',
+  '--sjs-font-surveydescription-size': '14px',
+  '--sjs-font-pagetitle-size': '17px',
+  '--sjs-font-pagedescription-size': '14px',
+  '--sjs-font-questiontitle-size': '15px',
+  '--sjs-font-questiondescription-size': '13px',
+  '--sjs-font-editorfont-size': '15px',
   // accent
   '--sjs-primary-backcolor': 'hsl(var(--primary))',
   '--sjs-primary-backcolor-light': 'hsl(var(--primary) / 0.12)',
@@ -43,6 +53,23 @@ const SURVEY_THEME_VARS = {
   '--sjs-shadow-inner': 'var(--shadow-inner)',
 };
 
+/**
+ * A questionnaire with more than one page gets a progress bar under its title,
+ * labelled with the page titles when every page has one (otherwise "Page 1 of 3").
+ * A schema that sets these itself keeps its own choice.
+ * @param {import('survey-core').Model} model
+ * @param {object} schema the JSON the model was built from
+ */
+export function applyPagedLayout(model, schema = {}) {
+  if (model.visiblePageCount < 2) return;
+  const own = (name) => Object.prototype.hasOwnProperty.call(schema || {}, name);
+  if (!own('showProgressBar')) model.showProgressBar = true;
+  if (!own('progressBarLocation')) model.progressBarLocation = 'belowheader';
+  if (!own('progressBarShowPageTitles')) {
+    model.progressBarShowPageTitles = model.visiblePages.every((p) => Boolean(p.title));
+  }
+}
+
 export default function Questionnaire({
   schema,
   data = null,
@@ -51,7 +78,9 @@ export default function Questionnaire({
 }) {
   const survey = useMemo(() => {
     // Investigator-authored HTML reaches every auditor's browser: sanitize first.
-    const model = new Model(sanitizeSurveySchema(schema || {}));
+    const json = sanitizeSurveySchema(schema || {});
+    const model = new Model(json);
+    applyPagedLayout(model, json);
     if (data) model.data = data;
     return model;
   }, [schema]); // eslint-disable-line react-hooks/exhaustive-deps

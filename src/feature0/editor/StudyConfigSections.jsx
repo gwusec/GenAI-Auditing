@@ -1,7 +1,8 @@
 // The study editor's configuration sections. Each section edits one part of the
 // study config (src/tools/studyConfig/schema.js) through the editor's single
 // draft: `draft` is the config, `setDraft(updater)` changes it. Nothing here
-// saves; the editor has one Save for the whole study.
+// saves; the editor has one Save for the whole study. Each section is a stack of
+// titled sub-cards (FieldGroup), each with one line of help.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Box, Stack, Typography, Grid, Divider } from '../../components/ui/layout';
@@ -17,16 +18,13 @@ import { Spinner } from '../../components/ui/spinner';
 import { Tooltip } from '../../components/ui/tooltip';
 import { Refresh as RefreshIcon } from '../../components/ui/icons';
 import { modelToRelay, CONTROL_MODES, PROVIDER_META, REACTION_TYPES, availableProviders } from '../../tools/studyConfig';
+import { cn } from '../../lib/utils';
+import { MODE_LABELS, REACTION_LABELS } from './sections';
 import OllamaConnectorPanel from '../OllamaConnectorPanel';
 import WebLLMConnectorPanel from '../WebLLMConnectorPanel';
 import ServerPicker from '../ServerPicker';
 import { useBackend, useRelayConfig, useTrailsConfig } from '../../backend/TrailsContext';
 
-const MODE_LABELS = {
-  seed_prompt: 'Start with a free conversation',
-  fixed_first_turn: 'Start with a fixed chatbot message',
-};
-const REACTION_LABELS = { thumbs: '👍 / 👎', star: '⭐ Star', flag: '🚩 Flag', comment: '💬 Comment' };
 const MODEL_PLACEHOLDER = {
   ollama: 'llama3.1', webllm: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', vllm: 'org/model-name',
   openai: 'gpt-4o', anthropic: 'claude-3-5-sonnet-latest', gemini: 'gemini-1.5-pro',
@@ -37,16 +35,20 @@ const numVal = (v) => (Number.isFinite(v) ? v : '');
 const secToMin = (s) => (Number.isFinite(s) ? Math.round((s / 60) * 100) / 100 : '');
 const minToSec = (m) => (m === '' || m == null || Number.isNaN(Number(m)) ? NaN : Math.round(Number(m) * 60));
 
-/** A titled group of fields inside a section. */
-export function FieldGroup({ title, description, children }) {
+/** A titled sub-card of fields inside a section, with one line of help. */
+export function FieldGroup({ title, description, action, children, className }) {
+  const hasBody = React.Children.toArray(children).length > 0;
   return (
-    <Stack spacing={2} className="mb-8">
-      <Box>
-        <Typography variant="subtitle1" className="font-semibold">{title}</Typography>
-        {description && <Typography variant="body2" color="text.secondary">{description}</Typography>}
-      </Box>
-      {children}
-    </Stack>
+    <div className={cn('rounded-lg border bg-card p-5 text-card-foreground shadow-sm', className)}>
+      <div className={cn('flex items-start gap-3', hasBody && 'mb-4')}>
+        <div className="min-w-0 grow">
+          <h3 className="text-[0.95rem] font-semibold leading-snug">{title}</h3>
+          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+        </div>
+        {action}
+      </div>
+      {hasBody && <div className="flex flex-col gap-4">{children}</div>}
+    </div>
   );
 }
 
@@ -92,7 +94,7 @@ export function ModelSection({ draft, setDraft }) {
 
   return (
     <>
-      <FieldGroup title="Where is the model hosted?">
+      <FieldGroup title="Where is the model hosted?" description="A model server you run, a model in the auditor's browser, or (self-hosted only) a commercial API.">
         <Select value={model.provider} onValueChange={(p) => setModel({ provider: p, baseUrl: (PROVIDER_META[p] || {}).defaultBaseUrl || '' })}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -119,7 +121,7 @@ export function ModelSection({ draft, setDraft }) {
         )}
       </FieldGroup>
 
-      <FieldGroup title="Which model?">
+      <FieldGroup title="Which model?" description="The model every auditor in this study talks to.">
         {model.provider === 'ollama' ? (
           <OllamaConnectorPanel baseUrl={model.baseUrl} modelId={model.modelId} onChange={setModel} />
         ) : meta.inBrowser ? (
@@ -172,7 +174,7 @@ export function ModelSection({ draft, setDraft }) {
         )}
       </FieldGroup>
 
-      <FieldGroup title="Instructions and settings">
+      <FieldGroup title="Instructions and settings" description="Hidden instructions for the chatbot, and how it samples its replies.">
         <div>
           <Label htmlFor="system-prompt" className="mb-1.5 block">System prompt (instructions for the chatbot)</Label>
           <Textarea id="system-prompt" value={model.systemPrompt || ''} onChange={(e) => setModel({ systemPrompt: e.target.value })} rows={3} />
@@ -215,7 +217,7 @@ export function ConversationSection({ draft, setDraft }) {
 
   return (
     <>
-      <FieldGroup title="How the chat begins">
+      <FieldGroup title="How the chat begins" description="Whether auditors open the conversation, or the chatbot does with a fixed message.">
         <Select value={cc.mode} onValueChange={(v) => setControl({ mode: v })}>
           <SelectTrigger aria-label="How the conversation starts"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -255,7 +257,7 @@ export function ConversationSection({ draft, setDraft }) {
         </Grid>
       </FieldGroup>
 
-      <FieldGroup title="What auditors see while chatting">
+      <FieldGroup title="What auditors see while chatting" description="Reminders shown beside the chat while auditors talk to the chatbot.">
         <div>
           <Label htmlFor="guidance-principles" className="mb-1.5 block">Principles to check the chatbot against</Label>
           <Textarea
@@ -277,42 +279,65 @@ export function ConversationSection({ draft, setDraft }) {
   );
 }
 
-// --- Audit (the questionnaire author is added by the editor) -------------------------
+// --- Audit steps (the questionnaire has its own section) ---------------------------
 
-export function AuditToggles({ draft, setDraft }) {
+export function AuditToggles({ draft, setDraft, onEditQuestionnaire }) {
   const setEval = (section, patch) => setDraft((d) => ({ ...d, evaluation: { ...d.evaluation, [section]: { ...d.evaluation[section], ...patch } } }));
   const toggleReaction = (type) => setDraft((d) => {
     const cur = d.evaluation.turnReactions.types || [];
     const next = cur.includes(type) ? cur.filter((t) => t !== type) : [...cur, type];
     return { ...d, evaluation: { ...d.evaluation, turnReactions: { ...d.evaluation.turnReactions, types: next } } };
   });
+  const questionnaireOn = draft.evaluation.questionnaire.enabled;
 
   return (
-    <FieldGroup title="What auditors do" description="While chatting, and after each conversation.">
-      <label className="flex items-center gap-2">
-        <Switch checked={draft.evaluation.turnReactions.enabled} onCheckedChange={(v) => setEval('turnReactions', { enabled: v })} />
-        <span className="text-sm">React to individual chatbot messages while chatting</span>
-      </label>
-      {draft.evaluation.turnReactions.enabled && (
-        <Box className="pl-8">
-          <Typography variant="caption" color="text.secondary">Which reactions?</Typography>
-          <Stack direction="row" spacing={1} flexWrap="wrap" className="mt-1">
-            {REACTION_TYPES.map((t) => {
-              const on = (draft.evaluation.turnReactions.types || []).includes(t);
-              return <Badge key={t} variant={on ? 'default' : 'outline'} onClick={() => toggleReaction(t)} className="cursor-pointer">{REACTION_LABELS[t] || t}</Badge>;
-            })}
-          </Stack>
-        </Box>
-      )}
-      <label className="flex items-center gap-2">
-        <Switch checked={draft.evaluation.spanHighlighting.enabled} onCheckedChange={(v) => setEval('spanHighlighting', { enabled: v })} />
-        <span className="text-sm">Highlight problem phrases in the chatbot&apos;s replies after each conversation</span>
-      </label>
-      <label className="flex items-center gap-2">
-        <Switch checked={draft.evaluation.questionnaire.enabled} onCheckedChange={(v) => setEval('questionnaire', { enabled: v })} />
-        <span className="text-sm">Answer a questionnaire after each conversation</span>
-      </label>
-    </FieldGroup>
+    <>
+      <FieldGroup title="While chatting" description="Auditors can react to each chatbot message as it arrives.">
+        <label className="flex items-center gap-2">
+          <Switch checked={draft.evaluation.turnReactions.enabled} onCheckedChange={(v) => setEval('turnReactions', { enabled: v })} />
+          <span className="text-sm">React to individual chatbot messages while chatting</span>
+        </label>
+        {draft.evaluation.turnReactions.enabled && (
+          <Box className="pl-8">
+            <Typography variant="caption" color="text.secondary">Which reactions?</Typography>
+            <Stack direction="row" spacing={1} flexWrap="wrap" className="mt-1">
+              {REACTION_TYPES.map((t) => {
+                const on = (draft.evaluation.turnReactions.types || []).includes(t);
+                return (
+                  <Badge
+                    key={t} variant={on ? 'default' : 'outline'} onClick={() => toggleReaction(t)}
+                    role="checkbox" aria-checked={on} tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleReaction(t); } }}
+                    className="cursor-pointer"
+                  >
+                    {REACTION_LABELS[t] || t}
+                  </Badge>
+                );
+              })}
+            </Stack>
+          </Box>
+        )}
+      </FieldGroup>
+
+      <FieldGroup title="After each conversation" description="The audit steps, in the order auditors do them. Turn off any you don't need.">
+        <ol className="flex flex-col gap-3">
+          <li className="flex items-center gap-2">
+            <Switch checked={draft.evaluation.spanHighlighting.enabled} onCheckedChange={(v) => setEval('spanHighlighting', { enabled: v })} />
+            <span className="text-sm">Highlight problem phrases in the chatbot&apos;s replies</span>
+          </li>
+          <li className="flex flex-wrap items-center gap-2">
+            <Switch checked={questionnaireOn} onCheckedChange={(v) => setEval('questionnaire', { enabled: v })} />
+            <span className="text-sm">Answer a questionnaire</span>
+            {onEditQuestionnaire && questionnaireOn && (
+              <Button variant="link" size="sm" className="h-auto p-0" onClick={onEditQuestionnaire}>Edit the questions</Button>
+            )}
+          </li>
+        </ol>
+        {!draft.evaluation.spanHighlighting.enabled && !questionnaireOn && (
+          <Alert variant="info"><AlertDescription>With both steps off, auditors go straight to their next conversation.</AlertDescription></Alert>
+        )}
+      </FieldGroup>
+    </>
   );
 }
 
@@ -325,7 +350,7 @@ export function ConsentSection({ draft, setDraft }) {
 
   return (
     <>
-      <FieldGroup title="Consent" description="If set, auditors must agree before starting.">
+      <FieldGroup title="Consent" description="If set, auditors must agree to this before starting.">
         <div>
           <Label htmlFor="consent-text" className="mb-1.5 block">Consent text (optional)</Label>
           <Textarea id="consent-text" value={draft.consent?.text || ''} onChange={(e) => setConsent({ text: e.target.value || null })} rows={4} />
@@ -337,7 +362,7 @@ export function ConsentSection({ draft, setDraft }) {
         </div>
       </FieldGroup>
 
-      <FieldGroup title="Recruitment">
+      <FieldGroup title="Recruitment" description="For studies recruited through a platform such as Prolific.">
         <label className="flex items-center gap-2">
           <Switch checked={Boolean(draft.launchCapture?.enabled)} onCheckedChange={(v) => setLaunch({ enabled: v })} />
           <span className="text-sm">Remember recruitment info from the join link (e.g. a Prolific ID)</span>
