@@ -1,6 +1,6 @@
 # TRAILS Chatbot-Audit Tool — Phased Roadmap to V1
 
-**Created:** 2026-07-10 · **Branch:** `audit-fixes` · **Companion to:** `PLAN.md` (single source of truth)
+**Created:** 2026-07-10 · **Status updated:** 2026-12-11 · **Companion to:** `PLAN.md` (single source of truth)
 
 This roadmap sequences the remaining work from `PLAN.md` §5 (prioritized remaining work) and
 §6 (2026-07-10 enhancement backlog) into **nine executable phases**. Requirement IDs in
@@ -13,6 +13,12 @@ data model, RLS, auth, and every landing screen. It is scheduled **early (Phase 
 later feature and UX work is built on the final account model rather than reworked onto it.
 Deploy-blocking security items and pre-rework cleanup are pulled into **Phase 0** so the
 foundation is green and clean before the rework lands.
+
+**Status (2026-12-11).** Each work item is tagged **[Done]**, **[Partly]**, **[Not started]** or
+**[Not rechecked]**. The tags come from a check of the code on `main` after the architecture
+cleanup (`PLAN.md` §11) and the fixes that followed it; items marked [Not rechecked] were
+not looked at again. A tag says whether the code exists, not that every exit criterion has
+been re-verified live.
 
 **Effort key:** `S` ≈ 1–3 days · `M` ≈ 1–1.5 weeks · `L` ≈ 2–2.5 weeks (solo / small team).
 Estimates are planning-grade, not commitments.
@@ -35,18 +41,18 @@ Estimates are planning-grade, not commitments.
 
 ## Phase overview
 
-| Phase | Theme | Effort | Depends on |
-|-------|-------|--------|-----------|
-| 0 | Foundation hardening & cleanup | M | — |
-| 1 | Account & profiles architecture | L | 0 |
-| 1B | UI foundation swap (shadcn/ui + Tailwind) | L | 0 |
-| 2 | Role landing screens & dashboards | M | 1, 1B |
-| 3 | Server-side enforcement & resilience | M | 1 |
-| 4 | Audit/highlighting fixes & setup rework | L | 1, 1B |
-| 5 | Remote auditors & robust connectors | M | 1 |
-| 6 | UX sweep, responsive & a11y | M | 2, 4 |
-| 7 | Arena (two-model comparison) | L | 3, 1B |
-| 8 | Packaging & open-source readiness | M | all |
+| Phase | Theme | Effort | Depends on | Status (2026-12-11) |
+|-------|-------|--------|-----------|--------|
+| 0 | Foundation hardening & cleanup | M | — | Done, except two small UI bugs not rechecked |
+| 1 | Account & profiles architecture | L | 0 | Not started (anonymous-to-account upgrade exists in the auth code only) |
+| 1B | UI foundation swap (shadcn/ui + Tailwind) | L | 0 | Done |
+| 2 | Role landing screens & dashboards | M | 1, 1B | Not started |
+| 3 | Server-side enforcement & resilience | M | 1 | Partly (interrupted streaming done) |
+| 4 | Audit/highlighting fixes & setup rework | L | 1, 1B | Partly (principles and sidebar message done; cross-bullet highlights fixed) |
+| 5 | Remote auditors & robust connectors | M | 1 | Partly (WebLLM runs in the auditor's browser; vLLM supported) |
+| 6 | UX sweep, responsive & a11y | M | 2, 4 | Partly (local mode is study-scoped) |
+| 7 | Arena (two-model comparison) | L | 3, 1B | Not started |
+| 8 | Packaging & open-source readiness | M | all | Partly (package builds; Node pinned; relay tests) |
 
 **Phase 1B is a hard gate for UI work.** It only depends on Phase 0, so it can run in parallel
 with Phase 1's data/auth work — but every phase that builds or reworks screens (2, 4, 6, 7)
@@ -62,12 +68,12 @@ Phase 3 (server-side) and Phase 5 (connectors) are largely UI-independent and ne
 starts from a clean, trustworthy foundation.
 
 **Work items**
-- Rotate the committed self-host `JWT_SECRET` / anon key; one-time scrub of any stored provider keys. `[PLAN §5.1, SEC]`
-- Set `ALLOWED_ORIGINS` and review rate limits for the deploy target. `[PLAN §5.2]`
-- Triage `npm audit` — confirmed live: high-severity **Axios SSRF/prototype-pollution** and multiple **DOMPurify XSS** advisories; resolve or document the criticals/highs. `[PLAN §5.3]`
-- Enable Supabase Auth toggles: disable email confirmation + enable anonymous sign-ins. `[PLAN §5.4]`
-- Legacy cleanup: retire `AuditForm` + `SurveyMaker`, delete the dead `src/tools/llm/` stub and empty `src/lib.js`, retire the static `/api/webllm/models` endpoint. `[PLAN §5.8]`
-- Non-architectural bug fixes: timer not firing `[15/AUD-4]`, reactions rendering on the audit transcript, two-click PREVIEW, dashboard "Create & set up" button clip.
+- **[Done]** Rotate the committed self-host `JWT_SECRET` / anon key; one-time scrub of any stored provider keys. `[PLAN §5.1, SEC]` The self-host files were removed from the repository (they remain in old history), so anyone still running that old self-hosted setup should change its secret.
+- **[Done]** Set `ALLOWED_ORIGINS` and review rate limits for the deploy target. `[PLAN §5.2]` Same-origin by default since the relay rebuild (C1).
+- **[Done]** Triage `npm audit` — confirmed live: high-severity **Axios SSRF/prototype-pollution** and multiple **DOMPurify XSS** advisories; resolve or document the criticals/highs. `[PLAN §5.3]` `npm audit` reports no high or critical advisories.
+- **[Done]** Enable Supabase Auth toggles: disable email confirmation + enable anonymous sign-ins. `[PLAN §5.4]` Confirmed on the live project on 2026-12-11.
+- **[Done]** Legacy cleanup: retire `AuditForm` + `SurveyMaker`, delete the dead `src/tools/llm/` stub and empty `src/lib.js`, retire the static `/api/webllm/models` endpoint. `[PLAN §5.8]` `src/lib.js` is now the npm package's entry.
+- **[Partly]** Non-architectural bug fixes: timer not firing `[15/AUD-4]`, reactions rendering on the audit transcript, two-click PREVIEW, dashboard "Create & set up" button clip. Timer and reactions fixed; the PREVIEW double-click and the button clip were not rechecked.
 
 **Exit criteria**
 - Public-deploy security checklist green (secrets rotated, CORS locked, criticals/highs triaged, Supabase toggles set).
@@ -106,13 +112,13 @@ routing) + one new assignment structure**, not a new account model.
    created when the assignee accepts/starts.
 
 **Work items**
-- **Profiles:** add `can_investigate` (decision 1); set it on first study creation (decision 2). `[6]`
-- **Mode switch, not account switch** `[2/6, D4]`: a **top-bar mode toggle** shown only to accounts with `can_investigate` (auditor-only accounts never see it) + role-aware routing. No re-login, no schema beyond decision 1. Build the toggle in the new component library (coordinate with Phase 1B).
-- **Real auditor accounts + anonymous upgrade** `[5/AUD-2]`: email/password registration; upgrade an anonymous auditor via Supabase's anonymous-account linking (same `auth.users.id`, so conversations/sessions carry over; `0002` sync trigger already covers profiles). Keep anonymous join.
-- **`study_assignments` table** `[7]` (decision 3): `study_id`, nullable `assignee_id` → profiles, `assignee_email`, `status` (assigned/accepted/completed/declined), `assigned_by`, timestamps; `unique(study_id, assignee_email)`. Resolve `assignee_id` on signup/login by matching email (extend the `0002` new-user/sync handlers, or a resolver in `0005`).
-- **`redeem_assignment` RPC** (SECURITY DEFINER, mirrors `redeem_access_code`): validates study is `open`, creates the `study_members` auditor row, marks the assignment accepted.
-- **Migration `0005`** (idempotent, applies after `0001`–`0004`) + **RLS**: investigators of a study manage its assignments (`is_study_investigator`); an assignee reads their own (`assignee_id = auth.uid()` or `assignee_email` = caller's profile email). `is_study_member`/`is_study_investigator` helpers unchanged.
-- **TypeScript at the seams** `[D2]`: enable `allowJs` + add tsconfig; type the data contracts touched here (profiles, assignment, runtime config, `chat_events`). Start of incremental TS adoption.
+- **[Not started]** **Profiles:** add `can_investigate` (decision 1); set it on first study creation (decision 2). `[6]`
+- **[Not started]** **Mode switch, not account switch** `[2/6, D4]`: a **top-bar mode toggle** shown only to accounts with `can_investigate` (auditor-only accounts never see it) + role-aware routing. No re-login, no schema beyond decision 1. Build the toggle in the new component library (coordinate with Phase 1B).
+- **[Partly]** **Real auditor accounts + anonymous upgrade** `[5/AUD-2]`: email/password registration; upgrade an anonymous auditor via Supabase's anonymous-account linking (same `auth.users.id`, so conversations/sessions carry over; `0002` sync trigger already covers profiles). Keep anonymous join. The auth provider can upgrade an anonymous auditor (`linkEmail`); no screen uses it yet.
+- **[Not started]** **`study_assignments` table** `[7]` (decision 3): `study_id`, nullable `assignee_id` → profiles, `assignee_email`, `status` (assigned/accepted/completed/declined), `assigned_by`, timestamps; `unique(study_id, assignee_email)`. Resolve `assignee_id` on signup/login by matching email (extend the `0002` new-user/sync handlers, or a resolver in `0005`).
+- **[Not started]** **`redeem_assignment` RPC** (SECURITY DEFINER, mirrors `redeem_access_code`): validates study is `open`, creates the `study_members` auditor row, marks the assignment accepted.
+- **[Not started]** **Migration `0005`** (idempotent, applies after `0001`–`0004`) + **RLS**: investigators of a study manage its assignments (`is_study_investigator`); an assignee reads their own (`assignee_id = auth.uid()` or `assignee_email` = caller's profile email). `is_study_member`/`is_study_investigator` helpers unchanged. Note: `0005` and `0006` are now taken (session progress, data integrity); this needs the next number.
+- **[Partly]** **TypeScript at the seams** `[D2]`: enable `allowJs` + add tsconfig; type the data contracts touched here (profiles, assignment, runtime config, `chat_events`). Start of incremental TS adoption. Hand-written types for the npm package (`types/trails.d.ts`); no tsconfig yet.
 
 **Exit criteria**
 - One signed-in account operates as both investigator and auditor via a mode switch (no re-login).
@@ -131,11 +137,11 @@ subsequent UI is built on the new stack — not on MUI and then migrated. Runs i
 Phase 1's data/auth work.
 
 **Work items**
-- **Tailwind + shadcn setup:** install/configure Tailwind for the Vite build, initialize shadcn, define the design tokens (carry over the teal accent, light/dark).
-- **Re-bridge SurveyJS:** re-point the `--sjs-*` CSS variables at the new design tokens (theming approach is preserved; only the source tokens change).
-- **Component migration:** convert MUI usage across ~47 JSX files to shadcn/Radix + Tailwind — buttons, inputs, selects, cards, dialogs, and the ~12 legacy `<Grid>` sites (→ Tailwind layout). Pull in complex components as needed (e.g. TanStack Table for data views, react-day-picker for dates).
-- **Retire MUI:** remove `@mui/*` and `@emotion/*` once no imports remain; update `theme.js` to the new token system.
-- **Keep parity:** this is a like-for-like visual/behavioral migration — no new features; the full auditor + investigator flows must still work.
+- **[Done]** **Tailwind + shadcn setup:** install/configure Tailwind for the Vite build, initialize shadcn, define the design tokens (carry over the teal accent, light/dark).
+- **[Done]** **Re-bridge SurveyJS:** re-point the `--sjs-*` CSS variables at the new design tokens (theming approach is preserved; only the source tokens change).
+- **[Done]** **Component migration:** convert MUI usage across ~47 JSX files to shadcn/Radix + Tailwind — buttons, inputs, selects, cards, dialogs, and the ~12 legacy `<Grid>` sites (→ Tailwind layout). Pull in complex components as needed (e.g. TanStack Table for data views, react-day-picker for dates).
+- **[Done]** **Retire MUI:** remove `@mui/*` and `@emotion/*` once no imports remain; update `theme.js` to the new token system.
+- **[Done]** **Keep parity:** this is a like-for-like visual/behavioral migration — no new features; the full auditor + investigator flows must still work.
 
 **Exit criteria**
 - No `@mui/*` / `@emotion/*` imports remain; app builds and runs on shadcn/Tailwind.
@@ -151,9 +157,9 @@ Phase 1's data/auth work.
 analytics.
 
 **Work items**
-- **Mode-driven landing screens** `[6/DASH-1, D4]`: dashboards follow the active mode. **Investigator mode** — *my created studies* (`owner_id = me`) grouped by lifecycle: **Draft / Open / Closed**, plus a Create-study CTA. **Auditor mode** — **Assigned** (from `study_assignments`) / **In progress** (`auditor_sessions` in progress) / **Completed** (sessions complete), plus join-by-code entry.
-- **Personal analytics dashboards** `[8/DASH-6]`: auditor view of their own audit activity; investigator per-study combined analysis + graphs across all audits of a study.
-- **"Live conversations" tab** `[4]`: browse ongoing / collected conversations in a study (a scoped-down step toward realtime `DASH-5`).
+- **[Not started]** **Mode-driven landing screens** `[6/DASH-1, D4]`: dashboards follow the active mode. **Investigator mode** — *my created studies* (`owner_id = me`) grouped by lifecycle: **Draft / Open / Closed**, plus a Create-study CTA. **Auditor mode** — **Assigned** (from `study_assignments`) / **In progress** (`auditor_sessions` in progress) / **Completed** (sessions complete), plus join-by-code entry. Investigators have a study dashboard, not yet grouped by status.
+- **[Not started]** **Personal analytics dashboards** `[8/DASH-6]`: auditor view of their own audit activity; investigator per-study combined analysis + graphs across all audits of a study.
+- **[Not started]** **"Live conversations" tab** `[4]`: browse ongoing / collected conversations in a study (a scoped-down step toward realtime `DASH-5`). The study's Data page lists collected conversations.
 
 **Exit criteria**
 - Each profile lands on its own dashboard; study buckets populate correctly from the Phase 1 assignment model.
@@ -169,9 +175,9 @@ analytics.
 durable — the last correctness gaps before public exposure.
 
 **Work items**
-- **Server-side per-conversation turn/time enforcement** `[MOD-4]` (per-session ceiling `MOD-7` already done).
-- **Deep resume of an in-progress audit** `[AUD-8]`: persist span highlights + partial questionnaire so a mid-audit refresh restores state.
-- **Interrupted-streaming contract** `[13/EVAL-6]`: define and implement how a stopped-mid-way reply is stored in the append-only event log; add a clear data contract + tests.
+- **[Not started]** **Server-side per-conversation turn/time enforcement** `[MOD-4]` (per-session ceiling `MOD-7` already done). The relay limits requests per user and per IP only.
+- **[Not started]** **Deep resume of an in-progress audit** `[AUD-8]`: persist span highlights + partial questionnaire so a mid-audit refresh restores state.
+- **[Done]** **Interrupted-streaming contract** `[13/EVAL-6]`: define and implement how a stopped-mid-way reply is stored in the append-only event log; add a clear data contract + tests. A stopped reply keeps its partial text and is marked interrupted.
 
 **Exit criteria**
 - Turn/time limits enforced by the relay, not just the UI; verified with a test that bypasses the client.
@@ -187,14 +193,14 @@ durable — the last correctness gaps before public exposure.
 surfaces that are currently out of proportion.
 
 **Work items**
-- **Highlighting rework** `[17/EVAL-3]`: make overlapping highlights visually distinguishable; add an optional per-highlight comment; fix multi-span (multi-point) highlighting.
-- **Condensed long highlights** `[18]`: show full text on hover when a long highlight is condensed.
-- **Click-to-scroll** `[19]`: clicking a highlight scrolls the chat to bring that span into focus.
-- **Setup screen reorganization** `[1/UX-1]`: cleaner, more organized study-config layout.
-- **Audit-question builder** `[20/SC-7]`: right-size the title bar/questions, add multi-page questionnaires, build a proper in-app survey maker.
-- **Editable principles + sidebar message** `[16]`: add/remove conversation "principles" and the sidebar guidance message.
-- **More template questionnaires** `[21/SC-8]` beyond the fairness/bias pair.
-- **Collapsible sidebar** `[14]`.
+- **[Partly]** **Highlighting rework** `[17/EVAL-3]`: make overlapping highlights visually distinguishable; add an optional per-highlight comment; fix multi-span (multi-point) highlighting. Highlights across bullet points fixed (2026-12-11); overlap styling and per-highlight comments not built.
+- **[Not started]** **Condensed long highlights** `[18]`: show full text on hover when a long highlight is condensed.
+- **[Not started]** **Click-to-scroll** `[19]`: clicking a highlight scrolls the chat to bring that span into focus.
+- **[Partly]** **Setup screen reorganization** `[1/UX-1]`: cleaner, more organized study-config layout. The editor is split into sections.
+- **[Not started]** **Audit-question builder** `[20/SC-7]`: right-size the title bar/questions, add multi-page questionnaires, build a proper in-app survey maker. Questionnaires can be turned on and picked from templates.
+- **[Done]** **Editable principles + sidebar message** `[16]`: add/remove conversation "principles" and the sidebar guidance message.
+- **[Not started]** **More template questionnaires** `[21/SC-8]` beyond the fairness/bias pair. Only fairness and bias exist.
+- **[Not started]** **Collapsible sidebar** `[14]`.
 
 **Exit criteria**
 - Overlapping/multi-span highlights render correctly with optional comments; click-to-scroll and hover-to-expand work.
@@ -210,9 +216,9 @@ surfaces that are currently out of proportion.
 generic HTTP relay calls with official provider SDKs.
 
 **Work items**
-- **Remote auditor model access** `[3]`: surface model setup/pull (Ollama pull or WebLLM) on the **auditor** side so auditors on their own machine have model access.
-- **Official SDK connectors** `[11]`: replace generic HTTP calls for OpenAI / Anthropic / Gemini with `openai`, `@anthropic-ai/sdk`, `@google/generative-ai` (extends `MOD-2`).
-- **vLLM path** `[MOD-2]`: formally test and document the vLLM route.
+- **[Partly]** **Remote auditor model access** `[3]`: surface model setup/pull (Ollama pull or WebLLM) on the **auditor** side so auditors on their own machine have model access. WebLLM studies run in the auditor's browser (the public demo does); auditor-side Ollama setup not built.
+- **[Not started]** **Official SDK connectors** `[11]`: replace generic HTTP calls for OpenAI / Anthropic / Gemini with `openai`, `@anthropic-ai/sdk`, `@google/generative-ai` (extends `MOD-2`). The relay still uses plain HTTP requests.
+- **[Partly]** **vLLM path** `[MOD-2]`: formally test and document the vLLM route. Supported and documented (`VLLM_URLS`); not yet tested against a real vLLM server.
 
 **Exit criteria**
 - An auditor on a separate machine can pull an Ollama model or run WebLLM and complete a study.
@@ -228,10 +234,10 @@ generic HTTP relay calls with official provider SDKs.
 accessible.
 
 **Work items**
-- **UX-rework steps 2–6** `[UX-1..5]`: auditor chat polish → investigator wizard polish → responsive layout → accessibility sweep.
-- **shadcn/Tailwind consistency pass** `[D1]`: with the library swap already done in Phase 1B, tighten spacing/typography tokens, component variants, and responsive utilities across all screens for a cohesive system.
-- **Tutorial rework**: condense the multi-step tutorial into a short, skippable, once-per-session flow; stop re-prompting on every audit sub-step (reconfirmed in Phase 1B QA, finding B2; see `PLAN.md` §7).
-- Remaining bug/polish: floating "personal info" tooltip-bubble bug, `DEP-2` study-scoped local timer/conversations (currently global in IndexedDB mode).
+- **[Not rechecked]** **UX-rework steps 2–6** `[UX-1..5]`: auditor chat polish → investigator wizard polish → responsive layout → accessibility sweep.
+- **[Not rechecked]** **shadcn/Tailwind consistency pass** `[D1]`: with the library swap already done in Phase 1B, tighten spacing/typography tokens, component variants, and responsive utilities across all screens for a cohesive system.
+- **[Not started]** **Tutorial rework**: condense the multi-step tutorial into a short, skippable, once-per-session flow; stop re-prompting on every audit sub-step (reconfirmed in Phase 1B QA, finding B2; see `PLAN.md` §7).
+- **[Partly]** Remaining bug/polish: floating "personal info" tooltip-bubble bug, `DEP-2` study-scoped local timer/conversations (currently global in IndexedDB mode). Local timer and conversations are now study-scoped; the tooltip bug was not rechecked.
 
 **Exit criteria**
 - Design system applied consistently across auditor + investigator surfaces.
@@ -246,10 +252,10 @@ accessible.
 **Goal.** Deliver the flagship V1 capability: blind two-model comparison.
 
 **Work items**
-- **Two-model study config** `[SC-12]`.
-- **Blind pairwise choice** in the auditor flow `[AUD-9]`.
-- **Pairwise preference capture** `[EVAL-5]`.
-- **Parallel dispatch** for two models in the relay `[MOD-5]`.
+- **[Not started]** **Two-model study config** `[SC-12]`.
+- **[Not started]** **Blind pairwise choice** in the auditor flow `[AUD-9]`.
+- **[Not started]** **Pairwise preference capture** `[EVAL-5]`.
+- **[Not started]** **Parallel dispatch** for two models in the relay `[MOD-5]`.
 
 **Exit criteria**
 - An investigator can configure an Arena study; auditors make blind pairwise choices.
@@ -264,13 +270,13 @@ accessible.
 **Goal.** Make the project publishable and contributor-ready.
 
 **Work items**
-- **Finish TypeScript adoption** `[D2]`: convert remaining files, tighten `tsconfig`, and emit `.d.ts` types for the published package (consumers expect types).
-- **npm library release** `[12/DEP-4]`: prepare the app/component for publication.
-- **Pin Node `engines`** in `package.json` (guard against future Node-major build breaks; `PLAN §10`).
-- **Code cleanup & organization** `[9]`.
-- **Comment every source file** `[10]` for the open-source release.
-- **Relay supertest coverage** for the new Ollama endpoints (deferred in `PLAN §4.2`).
-- **Hosted-demo guardrails** `[DEP-3]`: throwaway data + guardrails for a public demo instance.
+- **[Not started]** **Finish TypeScript adoption** `[D2]`: convert remaining files, tighten `tsconfig`, and emit `.d.ts` types for the published package (consumers expect types).
+- **[Partly]** **npm library release** `[12/DEP-4]`: prepare the app/component for publication. The package builds in CI; name, `private` flag and version still to decide.
+- **[Done]** **Pin Node `engines`** in `package.json` (guard against future Node-major build breaks; `PLAN §10`). `node >=22` in both package files.
+- **[Done]** **Code cleanup & organization** `[9]`. The architecture cleanup (C0–C6).
+- **[Partly]** **Comment every source file** `[10]` for the open-source release. 90 of 120 source files start with a header comment.
+- **[Done]** **Relay supertest coverage** for the new Ollama endpoints (deferred in `PLAN §4.2`). `server/__tests__/relaySecurity.test.js` covers `/api/models` and `/api/ollama/pull`.
+- **[Done]** **Hosted-demo guardrails** `[DEP-3]`: throwaway data + guardrails for a public demo instance. The demo keeps its data in the visitor's browser, uses an in-browser model, and starts fresh each visit.
 
 **Exit criteria**
 - Publishable npm component with docs; installs and runs in a clean project.
@@ -281,7 +287,7 @@ accessible.
 
 ## Out of scope for V1 (Later / Phase G)
 
-Tracked in `PLAN.md` but **not** scheduled before V1:
+Tracked in `PLAN.md` but **not** scheduled before V1 (none started as of 2026-12-11):
 image generation + annotation (`MOD-6`, `SEC-5`); near-real-time observability and richer
 in-app analysis (`DASH-5`, `DASH-6`); span category taxonomy (`EVAL-4`); Prolific completion
 handoff (`AUD-10`); multi-language UI (`DEP-5`).
