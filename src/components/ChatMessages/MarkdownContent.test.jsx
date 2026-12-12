@@ -23,15 +23,24 @@ test('renders a fenced code block with one pre and one code element', () => {
     expect(html).toContain('const answer = 42;');
 });
 
-test('preserves links, GFM lists, and serialized audit marks', () => {
-    const html = renderMarkdown(
-        '- [Source](https://example.com)\n- <trails-audit-mark data-id="finding-1">flagged text</trails-audit-mark>',
-    );
+test('preserves links and GFM lists', () => {
+    const html = renderMarkdown('- [Source](https://example.com)\n- second item');
 
     expect(html).toContain('<ul>');
     expect(html).toContain('href="https://example.com"');
-    expect(html).toContain('<mark data-id="finding-1"');
-    expect(html).toContain('flagged text</mark>');
+    expect(html).toContain('second item');
+});
+
+// Highlights are drawn only by the app (rehypeSourceMarks); a highlight tag
+// typed into a message, e.g. by the model, must not look like one.
+test('a highlight tag inside the message is shown as plain text, not as a highlight', () => {
+    const html = renderMarkdown(
+        'Note <trails-audit-mark data-hl="h0" data-c="2" data-k="guess">flagged text</trails-audit-mark> here',
+    );
+
+    expect(html).toContain('flagged text');
+    expect(html).not.toContain('<mark');
+    expect(html).not.toContain('data-hl');
 });
 
 // Model output is untrusted: none of these may survive as live HTML.

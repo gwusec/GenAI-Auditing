@@ -1,12 +1,12 @@
 // ChatHistory — a finished conversation's transcript (audit steps and the end
 // screen). Read-only: no reactions; text selection adds highlights when enabled.
+// Highlights may overlap; each is drawn in its own colour (see sourceMarks).
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useSession } from "../../session/SessionContext";
 import ChatMessages from '../ChatMessages/ChatMessages';
-import { toRenderableHighlight } from "../../tools/audit/spanHighlights";
+import { keyHighlights } from "../../tools/audit/spanHighlights";
 import { sourceRangeFromDom, trimRange } from "../../tools/audit/sourceMarks";
-import styles from "./ChatHistory.module.css";
 
 
 const ChatHistory = ({
@@ -20,12 +20,10 @@ const ChatHistory = ({
 
   // Highlights arrive in either the legacy shape ({text,startIndex}) — from the
   // live highlight step — or the hardened shape ({quotedText,startOffset}) — from
-  // a saved audit re-rendered on the summary page. Normalize once so the renderer
-  // below never reads `.text` / `.startIndex` off the wrong shape (this was the
-  // post-audit white-screen crash).
-  const renderableHighlights = (highlights || [])
-    .map(toRenderableHighlight)
-    .filter(Boolean);
+  // a saved audit re-rendered on the summary page. Normalize once (with an id
+  // and colour each) so the renderer below never reads `.text` / `.startIndex`
+  // off the wrong shape (this was the post-audit white-screen crash).
+  const renderableHighlights = keyHighlights(highlights);
 
   useEffect(() => {
     const handleVisibleChatUpdated = () => {
@@ -54,7 +52,7 @@ const ChatHistory = ({
     const highlightRanges = renderableHighlights
       .filter((h) => h.messageId === message.id
         && content.slice(h.startIndex, h.startIndex + h.text.length) === h.text)
-      .map((h) => ({ start: h.startIndex, end: h.startIndex + h.text.length }));
+      .map((h) => ({ id: h.id, color: h.color, start: h.startIndex, end: h.startIndex + h.text.length }));
     return highlightRanges.length ? { ...message, highlightRanges } : message;
   }), [messages, highlights]); // eslint-disable-line react-hooks/exhaustive-deps -- renderableHighlights derives from highlights
 
@@ -75,9 +73,11 @@ const ChatHistory = ({
     const source = String(content ?? "");
     const range = trimRange(source, sourceRangeFromDom(element, selection.getRangeAt(0)));
     if (range) {
-      const overlaps = renderableHighlights.some((h) => h.messageId === messageId
-        && range.start < h.startIndex + h.text.length && h.startIndex < range.end);
-      if (!overlaps) {
+      // Overlapping highlights are fine (each is drawn in its own colour); only
+      // the exact same passage twice is ignored.
+      const duplicate = renderableHighlights.some((h) => h.messageId === messageId
+        && h.startIndex === range.start && h.startIndex + h.text.length === range.end);
+      if (!duplicate) {
         addHighlight({
           messageId,
           text: source.slice(range.start, range.end),

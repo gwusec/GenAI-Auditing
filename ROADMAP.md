@@ -48,7 +48,7 @@ Estimates are planning-grade, not commitments.
 | 1B | UI foundation swap (shadcn/ui + Tailwind) | L | 0 | Done |
 | 2 | Role landing screens & dashboards | M | 1, 1B | Not started |
 | 3 | Server-side enforcement & resilience | M | 1 | Partly (interrupted streaming done) |
-| 4 | Audit/highlighting fixes & setup rework | L | 1, 1B | Partly (principles and sidebar message done; cross-bullet highlights fixed) |
+| 4 | Audit/highlighting fixes & setup rework | L | 1, 1B | Partly (highlighting [17]–[19], principles and sidebar message done) |
 | 5 | Remote auditors & robust connectors | M | 1 | Partly (WebLLM runs in the auditor's browser; vLLM supported) |
 | 6 | UX sweep, responsive & a11y | M | 2, 4 | Partly (local mode is study-scoped) |
 | 7 | Arena (two-model comparison) | L | 3, 1B | Not started |
@@ -193,9 +193,9 @@ durable — the last correctness gaps before public exposure.
 surfaces that are currently out of proportion.
 
 **Work items**
-- **[Partly]** **Highlighting rework** `[17/EVAL-3]`: make overlapping highlights visually distinguishable; add an optional per-highlight comment; fix multi-span (multi-point) highlighting. Highlights across bullet points fixed (2026-12-11); overlap styling and per-highlight comments not built.
-- **[Not started]** **Condensed long highlights** `[18]`: show full text on hover when a long highlight is condensed.
-- **[Not started]** **Click-to-scroll** `[19]`: clicking a highlight scrolls the chat to bring that span into focus.
+- **[Done]** **Highlighting rework** `[17/EVAL-3]`: make overlapping highlights visually distinguishable; add an optional per-highlight comment; fix multi-span (multi-point) highlighting. Each highlight has its own colour; overlaps are drawn stronger with an underline in the second colour; several highlights per message and across bullets; an optional comment per highlight (saved as `explanation`); unfinished highlights survive a reload (2026-12-12).
+- **[Done]** **Condensed long highlights** `[18]`: show full text on hover when a long highlight is condensed. Numbered chips, shortened to about 60 characters, with the full text (and comment) on hover or focus.
+- **[Done]** **Click-to-scroll** `[19]`: clicking a highlight scrolls the chat to bring that span into focus. Also outlines the passage while its chip is hovered; works in the questionnaire step and on the end screen too.
 - **[Partly]** **Setup screen reorganization** `[1/UX-1]`: cleaner, more organized study-config layout. The editor is split into sections.
 - **[Not started]** **Audit-question builder** `[20/SC-7]`: right-size the title bar/questions, add multi-page questionnaires, build a proper in-app survey maker. Questionnaires can be turned on and picked from templates.
 - **[Done]** **Editable principles + sidebar message** `[16]`: add/remove conversation "principles" and the sidebar guidance message.

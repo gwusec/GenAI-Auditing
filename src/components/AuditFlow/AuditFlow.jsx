@@ -2,20 +2,48 @@
 // was retired in cleanup phase C2). Runs the enabled evaluation steps from the
 // audit plan (span highlighting → questionnaire), rendering the reused ChatHistory
 // highlighter and the SurveyJS questionnaire, and captures responses + hardened
-// highlights.
+// highlights. Highlights may overlap and may carry a comment; until the audit
+// is submitted they are kept in this browser (auditDraft) so a reload keeps them.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Typography, Divider } from '../ui/layout';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
-import { Badge } from '../ui/badge';
-import { Close } from '../ui/icons';
 import { useSession } from '../../session/SessionContext';
 import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
-import { migrateLegacyHighlight } from '../../tools/audit/spanHighlights';
+import {
+  keyHighlights, migrateLegacyHighlight, newHighlightId, nextHighlightColor,
+} from '../../tools/audit/spanHighlights';
+import { clearAuditDraft, loadAuditDraft, saveAuditDraft } from '../../tools/audit/auditDraft';
 import Questionnaire from '../Questionnaire/Questionnaire';
 import ChatHistory from '../ChatHistory/ChatHistory';
+import HighlightList from './HighlightList';
+import useHighlightFocus from './useHighlightFocus';
 import markingDemo from '../../assets/tutorial-marking.mp4';
+
+// The read-only transcript beside the questionnaire, with the highlights
+// listed above it (hover to outline, click to scroll). Defined outside
+// AuditFlow so it isn't remounted on every render.
+function Transcript({ conversationId, highlights }) {
+  const ref = useRef(null);
+  const { focusHighlight, hoverHighlight } = useHighlightFocus(ref);
+  const keyed = useMemo(() => keyHighlights(highlights), [highlights]);
+  return (
+    <Box ref={ref} className="w-[38%] p-4 border-r overflow-y-auto max-h-screen">
+      <Typography variant="h6" align="center" gutterBottom>Your conversation</Typography>
+      {keyed.length > 0 && (
+        <HighlightList
+          className="mb-3"
+          highlights={keyed}
+          readOnly
+          onFocusHighlight={focusHighlight}
+          onHoverHighlight={hoverHighlight}
+        />
+      )}
+      <ChatHistory conversationId={conversationId} enableHighlighting={false} highlights={highlights} />
+    </Box>
+  );
+}
 
 export default function AuditFlow({ conversationId, onAuditComplete = () => {}, setLoading = () => {} }) {
   const { handler: conversationHandler, config = {} } = useSession();
@@ -25,7 +53,12 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   // Enabled audit steps (SC-6), gated so a questionnaire step only appears with a schema.
   const plan = resolveAuditPlan(evaluation, { hasSchema: Boolean(schema) });
   const [stepIndex, setStepIndex] = useState(0);
-  const [highlights, setHighlights] = useState([]); // legacy shape for ChatHistory rendering
+  // Live shape {id, messageId, text, startIndex, displayText, explanation, color};
+  // saved in the hardened shape (migrateLegacyHighlight) when the audit is submitted.
+  const [highlights, setHighlights] = useState(() => loadAuditDraft(conversationId));
+  const transcriptRef = useRef(null);
+  const { focusHighlight, hoverHighlight } = useHighlightFocus(transcriptRef);
+  const keyedHighlights = useMemo(() => keyHighlights(highlights), [highlights]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   // The questionnaire's answers, kept so a failed save can be retried (SurveyJS
@@ -47,6 +80,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
       if (highlights.length) auditData.highlights = highlights.map(migrateLegacyHighlight);
       // Answers + complete in one write; resubmitting after an error is safe.
       await conversationHandler.completeAudit(conversationId, auditData);
+      clearAuditDraft(conversationId);
       onAuditComplete();
     } catch (e) {
       console.error('Audit submit failed:', e);
@@ -60,22 +94,22 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   // Nothing to audit -> complete immediately.
   useEffect(() => { if (plan.length === 0) finish(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const addHighlight = (h) => setHighlights((prev) => [...prev, h]);
-  const removeHighlight = (index) => setHighlights((prev) => prev.filter((_, i) => i !== index));
+  // Keep the unfinished highlights in this browser until the audit is saved.
+  useEffect(() => { saveAuditDraft(conversationId, highlights); }, [conversationId, highlights]);
+
+  const addHighlight = (h) => setHighlights((prev) => [
+    ...prev,
+    { ...h, id: newHighlightId(), color: nextHighlightColor(prev), explanation: '' },
+  ]);
+  const removeHighlight = (id) => setHighlights((prev) => prev.filter((h) => h.id !== id));
+  const setComment = (id, explanation) => setHighlights((prev) => prev.map((h) => (
+    h.id === id ? { ...h, explanation } : h
+  )));
 
   const advanceFromHighlight = () => {
     if (stepIndex + 1 >= plan.length) finish();
     else setStepIndex(stepIndex + 1);
   };
-
-  // The same transcript component as the highlight step (read-only here), so
-  // the conversation renders identically everywhere.
-  const Transcript = () => (
-    <Box className="w-[38%] p-4 border-r overflow-y-auto max-h-screen">
-      <Typography variant="h6" align="center" gutterBottom>Your conversation</Typography>
-      <ChatHistory conversationId={conversationId} enableHighlighting={false} highlights={highlights} />
-    </Box>
-  );
 
   const submitErrorBanner = submitError ? (
     <Alert variant="destructive" className="mb-4 flex items-center justify-between gap-3 text-left">
@@ -99,33 +133,28 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
           <Typography variant="h6">Highlight anything problematic</Typography>
           <Typography variant="body2" color="text.secondary">
-            Select any words in the chatbot's replies that seem unfair, biased, or harmful. Your highlights are saved automatically.
+            Select any words in the chatbot's replies that seem unfair, biased, or harmful. Highlights can overlap,
+            and you can add a comment to each one. They're kept if you reload this page.
             If nothing seems problematic, just continue.
           </Typography>
           <details className="mt-1 text-sm">
             <summary className="cursor-pointer text-primary">Show me how</summary>
             <video src={markingDemo} autoPlay loop muted playsInline className="mt-2 max-w-md rounded-md border" />
           </details>
-          {highlights.length > 0 && (
-            <Box className="mt-2 flex gap-2 flex-wrap">
-              {highlights.map((h, i) => (
-                <Badge key={i}>
-                  {h.displayText || h.text}
-                  <button
-                    type="button"
-                    aria-label="Remove highlight"
-                    onClick={() => removeHighlight(i)}
-                    className="inline-flex items-center rounded-full hover:bg-foreground/10"
-                  >
-                    <Close size={12} />
-                  </button>
-                </Badge>
-              ))}
-            </Box>
+          {keyedHighlights.length > 0 && (
+            <HighlightList
+              className="mt-2"
+              listClassName="max-h-32 overflow-y-auto p-0.5"
+              highlights={keyedHighlights}
+              onRemove={removeHighlight}
+              onComment={setComment}
+              onFocusHighlight={focusHighlight}
+              onHoverHighlight={hoverHighlight}
+            />
           )}
         </Box>
         <Divider className="my-2" />
-        <Box className="flex-1 overflow-y-auto px-4">
+        <Box ref={transcriptRef} className="flex-1 overflow-y-auto px-4">
           <ChatHistory
             conversationId={conversationId}
             addHighlight={addHighlight}
@@ -144,7 +173,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   if (step === AUDIT_STEP.QUESTIONNAIRE) {
     return (
       <Box className="flex h-full w-full">
-        <Transcript />
+        <Transcript conversationId={conversationId} highlights={highlights} />
         <Box className="flex-1 p-6 overflow-y-auto max-h-screen">
           {submitErrorBanner}
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
