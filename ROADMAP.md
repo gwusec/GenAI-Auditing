@@ -200,7 +200,7 @@ surfaces that are currently out of proportion.
 - **[Not started]** **Audit-question builder** `[20/SC-7]`: right-size the title bar/questions, add multi-page questionnaires, build a proper in-app survey maker. Questionnaires can be turned on and picked from templates.
 - **[Done]** **Editable principles + sidebar message** `[16]`: add/remove conversation "principles" and the sidebar guidance message.
 - **[Not started]** **More template questionnaires** `[21/SC-8]` beyond the fairness/bias pair. Only fairness and bias exist.
-- **[Not started]** **Collapsible sidebar** `[14]`.
+- **[Done]** **Collapsible sidebar** `[14]`. The chat sidebar collapses to a 56 px strip that keeps the time left and End conversation; the choice is remembered in the browser, a narrow window starts collapsed, and the chat tutorial opens it while pointing at the timer and End button (2026-12-11).
 
 **Exit criteria**
 - Overlapping/multi-span highlights render correctly with optional comments; click-to-scroll and hover-to-expand work.

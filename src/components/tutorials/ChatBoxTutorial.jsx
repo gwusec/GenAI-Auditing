@@ -39,35 +39,49 @@ const steps = [
   },
 ];
 
+// The element a step points at: the first one on screen (a collapsed sidebar
+// and an open one never show the same step's element at once).
+const findTarget = (target) => {
+  if (!target) return null;
+  const elements = Array.from(document.querySelectorAll(`[tutorial-step='${target}']`));
+  return elements.find((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 || rect.height > 0;
+  }) ?? elements[0] ?? null;
+};
+const sameBox = (a, b) => (a === b) || (!!a && !!b
+  && a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height);
+const nextFrame = (callback) => (typeof window.requestAnimationFrame === 'function'
+  ? window.requestAnimationFrame(callback)
+  : window.setTimeout(callback, 16));
+const cancelFrame = (id) => (typeof window.cancelAnimationFrame === 'function'
+  ? window.cancelAnimationFrame(id)
+  : window.clearTimeout(id));
+
 const ChatBoxTutorial = ({ onComplete }) => {
 
   const [step, setStep] = useState(0);
   const [visible, setVisible] = useState(true);
-  const [highlightStyle, setHighlightStyle] = useState({});
+  const [highlightStyle, setHighlightStyle] = useState(null);
 
+  // Follow the step's element every frame while the tutorial is open: the chat
+  // sidebar opens when the tutorial starts, and the layout moves as it slides
+  // open, as the window is resized and as the page scrolls.
   useEffect(() => {
-    console.log("chatbox tutorial called");
-
+    let frame = null;
+    let last = null;
     const updateHighlightStyle = () => {
-      let targetElement = document.querySelector("[tutorial-step='" + steps[step].target + "']");
-      if (targetElement) {
-        const rect = targetElement.getBoundingClientRect();
-        setHighlightStyle({
-          top: rect.top,
-          left: rect.left,
-          width: rect.width,
-          height: rect.height,
-        });
+      const targetElement = findTarget(steps[step].target);
+      const rect = targetElement?.getBoundingClientRect();
+      const box = rect ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height } : null;
+      if (!sameBox(last, box)) {
+        last = box;
+        setHighlightStyle(box);
       }
+      frame = nextFrame(updateHighlightStyle);
     };
     updateHighlightStyle();
-
-    window.addEventListener('resize', updateHighlightStyle);
-    window.addEventListener('scroll', updateHighlightStyle);
-    return () => {
-      window.removeEventListener('resize', updateHighlightStyle);
-      window.removeEventListener('scroll', updateHighlightStyle);
-    };
+    return () => cancelFrame(frame);
   }, [step]);
 
   const handleNext = () => {
@@ -89,15 +103,18 @@ const ChatBoxTutorial = ({ onComplete }) => {
       <Box className="absolute inset-0 bg-black/50" />
 
       {/* Highlight Box */}
-      <Box
-        className="absolute box-border pointer-events-none rounded border-2 border-white"
-        style={{
-          top: highlightStyle.top,
-          left: highlightStyle.left,
-          width: highlightStyle.width,
-          height: highlightStyle.height,
-        }}
-      />
+      {highlightStyle && (
+        <Box
+          data-testid="tutorial-highlight"
+          className="absolute box-border pointer-events-none rounded border-2 border-white"
+          style={{
+            top: highlightStyle.top,
+            left: highlightStyle.left,
+            width: highlightStyle.width,
+            height: highlightStyle.height,
+          }}
+        />
+      )}
 
       {/* Centered Tutorial Dialogue */}
       <Box className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white p-6 rounded-md max-w-[80%] text-center shadow-[0_0_10px_rgba(0,0,0,0.3)] z-[10000] pointer-events-auto">
