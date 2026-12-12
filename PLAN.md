@@ -276,7 +276,9 @@ account can hold*, not two separate account types.
   (relates to SC-4 / AUD-4 / MOD-4).
 
 ### D. Chatbot UX & behaviour  (extends AUD-4, EVAL-6, UX-2/3)
-- **[14] Collapsible sidebar.**
+- **[14] Collapsible sidebar.** ✅ (2026-12-11) Collapses to a strip with the time left and
+  End conversation; remembered per browser (`trails.chatSidebarCollapsed`); starts collapsed
+  under 768 px, where the open sidebar is a drawer over the chat.
 - **[13] Interrupted streaming.** Define + implement what happens when a streaming reply is
   **stopped mid-way**: how the partial message is stored (append-only event log, EVAL-6).
   Needs a clear data contract + test.

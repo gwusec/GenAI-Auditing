@@ -17,14 +17,10 @@ import ChatBox from './components/ChatBox/ChatBox';
 import ErrorDialog from './components/ErrorDialog';
 import ChatTimerSystem, { timerStorageKeys } from './tools/ChatTimerSystem';
 import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from './tools/principles';
-import { Typography } from './components/ui/layout';
 import { Alert } from './components/ui/alert';
 import { Button } from './components/ui/button';
 import { Close } from './components/ui/icons';
-import { Tooltip } from './components/ui/tooltip';
-import { Progress } from './components/ui/progress';
-import { cn } from './lib/utils';
-import styles from './AuditSession.module.css';
+import ChatSidebar from './components/ChatSidebar/ChatSidebar';
 import { AppState } from './appState';
 import ChatPage from "./pages/ChatPage";
 import AuditPage from "./pages/AuditPage";
@@ -32,15 +28,6 @@ import CompletePage from "./pages/CompletePage";
 
 // A stable default: a fresh `{}` on every render would rebuild the timer system each time.
 const EMPTY_CONFIG = Object.freeze({});
-
-// The timer reports null when no limit applies (B3).
-const hasTimeLimit = (ms) => Number.isFinite(ms);
-const formatTimeRemaining = (ms) => {
-    const minutes = ms / 1000 / 60;
-    if (minutes > 1) return `${Math.ceil(minutes)} minutes`;
-    if (ms <= 0) return 'no time';
-    return 'less than 1 minute';
-};
 
 /**
  * @param {object} props
@@ -345,74 +332,20 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
             )}
 
             {shouldShowSidebar && (
-                <div
-                    className={cn(
-                        styles['sidebar'],
-                        'flex w-[300px] shrink-0 flex-col border-r bg-gradient-to-b from-card to-background',
-                    )}
-                >
-                    <Typography variant="h6" gutterBottom align="center" className="tracking-tight">
-                        AI Chatbot
-                    </Typography>
-                    <div className="flex min-h-[200px] flex-col gap-1.5">
-                        <div className="px-3.5 text-[0.7rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-                            Your recent conversations
-                        </div>
-                        {conversations.map((conversation, index) => {
-                            const active = activeConversationIndex === index;
-                            return (
-                                <button
-                                    key={conversation.id}
-                                    onClick={() => handleTabChange(null, index)}
-                                    className={cn(
-                                        'rounded-[10px] px-3.5 py-2.5 text-left text-sm transition-colors',
-                                        active
-                                            ? 'bg-primary/12 font-bold text-primary shadow-[inset_3px_0_0_hsl(var(--primary))]'
-                                            : 'font-medium text-muted-foreground hover:bg-foreground/5 hover:text-foreground',
-                                    )}
-                                >
-                                    {`Conversation ${index + 1}`}
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {!isViewOnly && (
-                        <div className="mt-auto rounded-xl border bg-card p-3.5">
-                            {/* Whichever limit (this conversation's or the session's) runs out first. */}
-                            <div tutorial-step="timer-time-limit">
-                                <Typography variant="body1" className="mt-2">
-                                    {hasTimeLimit(timerState.remainingMs)
-                                        ? `Time remaining: ${formatTimeRemaining(timerState.remainingMs)}`
-                                        : 'No time limit'}
-                                </Typography>
-                                {hasTimeLimit(timerState.remainingMs) && (
-                                    <Tooltip title={`${Math.ceil(timerState.remainingMs / 1000 / 60)} minute(s) remaining`}>
-                                        <Progress value={timerState.percentRemaining} className="mt-1 h-2" />
-                                    </Tooltip>
-                                )}
-                            </div>
-                            <Button
-                                tutorial-step="end-chat-start-reporting-button"
-                                className="mt-4 mb-1 h-auto w-full whitespace-normal py-2.5 text-center leading-snug"
-                                onClick={handleEndChat}
-                                disabled={isLoading || currentAppState !== AppState.CHAT}
-                            >
-                                End Conversation &amp; Start Reporting
-                            </Button>
-                            {sidebarMessage && (
-                                <Typography variant="body2" className={styles['sidebar-guide-text']}>
-                                    {sidebarMessage}
-                                </Typography>
-                            )}
-                        </div>
-                    )}
-                </div>
+                <ChatSidebar
+                    conversations={conversations}
+                    activeIndex={activeConversationIndex}
+                    onSelectConversation={(index) => handleTabChange(null, index)}
+                    showSessionControls={!isViewOnly}
+                    timerState={timerState}
+                    onEndChat={handleEndChat}
+                    endDisabled={isLoading || currentAppState !== AppState.CHAT}
+                    sidebarMessage={sidebarMessage}
+                    revealForTutorial={tutorialOpen && currentAppState === AppState.CHAT}
+                />
             )}
 
-            <div
-                className="flex grow flex-col h-screen overflow-hidden"
-                style={{ width: shouldShowSidebar ? 'calc(100% - 300px)' : '100%' }}
-            >
+            <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="flex grow flex-col overflow-hidden">
                     {activeConversation && currentAppState === AppState.CHAT && (
                         <ChatBox
