@@ -141,6 +141,30 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
   // it to the build (REACT_APP_COMMERCIAL_CONNECTORS, default off).
   const commercialConnectors = String(env.COMMERCIAL_CONNECTORS ?? '').trim() === '' ? null : truthy(env.COMMERCIAL_CONNECTORS);
 
+  // The public demo's live chat, answered by an Ollama model the operator picks
+  // (POST /api/demo/chat). Anyone may use it, so the request chooses nothing and
+  // the limits are its own.
+  const ollamaUrls = parseUrlList('OLLAMA_URLS', env.OLLAMA_URLS, DEFAULT_OLLAMA_URLS, warnings);
+  const demoModel = String(env.DEMO_OLLAMA_MODEL || '').trim();
+  const demoUrlSetting = String(env.DEMO_OLLAMA_URL || '').trim();
+  const demoUrl = demoUrlSetting ? normalizeServerUrl(demoUrlSetting) : ollamaUrls[0] || null;
+  const demoOnly = truthy(env.DEMO_ONLY);
+  if (demoUrlSetting && !demoUrl) warnings.push('DEMO_OLLAMA_URL: not a plain http(s) URL; the demo will not use a server model.');
+  else if (demoModel && !demoUrl) warnings.push('DEMO_OLLAMA_MODEL needs DEMO_OLLAMA_URL (or a server in OLLAMA_URLS); the demo will not use it.');
+  if (demoUrlSetting && !demoModel) warnings.push('DEMO_OLLAMA_URL does nothing without DEMO_OLLAMA_MODEL.');
+  const demo = demoModel && demoUrl ? Object.freeze({
+    model: demoModel,
+    url: demoUrl,
+    systemPrompt: String(env.DEMO_SYSTEM_PROMPT || '').trim(),
+    maxTokens: Math.floor(num(env.DEMO_MAX_TOKENS, 512)),
+    maxMessages: 60,
+    maxMessageChars: 4000, // what a visitor types
+    maxTotalChars: 60000,
+    perIp: Object.freeze({ max: num(env.DEMO_RATE_LIMIT_MAX, 10), windowMs: 60000 }),
+    perDay: Object.freeze({ max: num(env.DEMO_DAILY_MAX, 1000), windowMs: 24 * 3600000 }),
+    maxConcurrent: num(env.DEMO_MAX_CONCURRENT, 4),
+  }) : null;
+
   const corsOrigins = parseList(env.ALLOWED_ORIGINS || env.ALLOWED_ORIGIN);
   if (corsOrigins.includes('*')) warnings.push('ALLOWED_ORIGINS=* lets any website call this relay from a visitor\'s browser.');
 
@@ -165,9 +189,11 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
       maxMessages: num(env.MAX_CHAT_MESSAGES, 400),
     }),
     providers: Object.freeze(providers),
-    ollamaUrls: Object.freeze(parseUrlList('OLLAMA_URLS', env.OLLAMA_URLS, DEFAULT_OLLAMA_URLS, warnings)),
+    ollamaUrls: Object.freeze(ollamaUrls),
     vllmUrls: Object.freeze(parseUrlList('VLLM_URLS', env.VLLM_URLS, [], warnings)),
     vllmApiKey: env.VLLM_API_KEY || '',
+    demo,
+    demoOnly,
     allowClientApiKeys: bool(env.ALLOW_CLIENT_API_KEYS),
     // Empty counts as unset (docker-compose passes unset settings as "").
     allowOllamaPull: String(env.ALLOW_OLLAMA_PULL ?? '').trim() === '' ? true : bool(env.ALLOW_OLLAMA_PULL),
@@ -180,6 +206,8 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
       backend,
       supabase: usesSupabase ? Object.freeze({ url: supabaseBrowserUrl, anonKey: supabaseAnonKey }) : null,
       ...(commercialConnectors === null ? {} : { commercialConnectors }),
+      ...(demo ? { demoModel: demo.model } : {}),
+      ...(demoOnly ? { demoOnly: true } : {}),
     }),
     csp: Object.freeze({ mode: cspMode, extraConnectSrc: parseList(env.CSP_CONNECT_SRC) }),
     buildDir: env.BUILD_DIR || null,
@@ -192,8 +220,12 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
   } else if (config.auth && serviceRoleKey === supabaseAnonKey) {
     warnings.push('SUPABASE_SERVICE_ROLE_KEY is the anon key; use the secret service_role key.');
   }
+  if (demo && !config.auth && !demoOnly && !isDevelopment) {
+    warnings.push('The demo model is on, but so is the rest of the relay, without sign-in checks: anyone who can reach it can '
+      + 'use every allowed model server. On a public address, set DEMO_ONLY=true.');
+  }
   const anyKey = Object.values(providers).some((p) => p.apiKey) || config.vllmApiKey;
-  if (!config.auth && anyKey && !isDevelopment) {
+  if (!config.auth && !demoOnly && anyKey && !isDevelopment) {
     warnings.push('Provider API keys are set but sign-in checks are off (local backend: no Supabase accounts). '
       + 'Anyone who can reach this relay can use those keys; keep it on a trusted network.');
   }

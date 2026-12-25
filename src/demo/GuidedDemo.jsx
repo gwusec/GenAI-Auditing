@@ -81,7 +81,9 @@ function LiveChatOffer({ live }) {
       <p className="text-sm text-muted-foreground">
         {live.download
           ? `Optional. A small AI model runs inside your browser, after a first download of ${live.download}.`
-          : 'Optional. Ask the chatbot anything, then mark its replies the same way.'}
+          : live.serverModel
+            ? "Optional. Chat with an AI model on the research team's server, then mark its replies the same way. Nothing to download."
+            : 'Optional. Ask the chatbot anything, then mark its replies the same way.'}
       </p>
       {live.href
         ? <Button asChild variant="outline" className="mt-3 h-11"><a href={live.href}>Try the live chat</a></Button>

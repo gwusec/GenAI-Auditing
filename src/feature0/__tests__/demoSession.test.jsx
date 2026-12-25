@@ -21,7 +21,7 @@ vi.mock('../../tools/webllm/webllmEngine', async (original) => ({
 
 vi.mock('../../AuditSession', () => ({
   default: ({ config, autoTutorial, renderFinished }) => (
-    <div data-testid="audit-session" data-tutorial={String(autoTutorial)} data-ending={typeof renderFinished}>{`${config.llmRelay.backend} ${config.llmRelay.ollamaUrl || config.llmRelay.webllmModel}`}</div>
+    <div data-testid="audit-session" data-tutorial={String(autoTutorial)} data-ending={typeof renderFinished}>{`${config.llmRelay.backend} ${config.llmRelay.ollamaUrl || config.llmRelay.webllmModel || config.model.modelId}`}</div>
   ),
 }));
 
@@ -53,13 +53,13 @@ function makeBackend({ kind = 'local', ollamaServers = ['http://localhost:11434'
 let container = null;
 let root = null;
 
-async function renderDemo(backend, path = '/demo/live') {
+async function renderDemo(backend, path = '/demo/live', config = {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
     root.render(
-      <TrailsProvider config={{ backend: backend.kind }} backend={backend}>
+      <TrailsProvider config={{ backend: backend.kind, ...config }} backend={backend}>
         <RouterProvider mode="memory" initialPath={path}>
           <Feature0Shell appProps={{ config: {} }} />
         </RouterProvider>
@@ -165,6 +165,25 @@ describe('the live chat', () => {
     await renderDemo(backend);
     expect((await settled(auditSession)).textContent).toBe('ollama http://localhost:11434');
     expect(backend.relay.getRelayConfig).toHaveBeenCalled();
+  });
+
+  test.each(['local', 'supabase'])('with a model on the server (%s), it says where messages go, then chats without a download', async (kind) => {
+    setWebGPU(false);
+    const backend = makeBackend({ kind });
+    await renderDemo(backend, '/demo/live', { demoModel: 'gemma3:12b', relayUrl: 'https://trails.example' });
+    await settled(() => button('Start chatting'));
+    expect(container.textContent).toMatch(/gemma3:12b.*research team's server/);
+    expect(auditSession()).toBeNull();
+    await click('Start chatting');
+    expect((await settled(auditSession)).textContent).toBe('demo gemma3:12b');
+    expect(model.ensure).not.toHaveBeenCalled();
+    expect(backend.relay.getRelayConfig).not.toHaveBeenCalled();
+  });
+
+  test.each(['/', '/join?code=ABC', '/studies/1'])('a demo-only site opens %s on the guided example, with no way to the start page', async (path) => {
+    await renderDemo(makeBackend(), path, { demoOnly: true });
+    await settled(() => button('Next: two questions'));
+    expect(button('Exit')).toBeUndefined();
   });
 
   test('nothing downloads until asked, and the session (and its clock) waits for the model', async () => {

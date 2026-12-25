@@ -21,6 +21,8 @@ function listen() {
   return app.listen(config.port, () => {
     console.log(`TRAILS relay listening on port ${config.port} (${config.isDevelopment ? 'development' : 'production'} mode)`);
     console.log(`Backend: ${config.browser.backend}; sign-in checks: ${config.auth ? 'on (Supabase)' : 'off'}`);
+    if (config.demo) console.log(`Demo chat: ${config.demo.model} at ${config.demo.url}`);
+    if (config.demoOnly) console.log('Demo only: studies and accounts are off');
     console.log(`Allowed Ollama servers: ${config.ollamaUrls.join(', ') || '(none)'}`);
     console.log(`Allowed vLLM servers: ${config.vllmUrls.join(', ') || '(none)'}`);
   });

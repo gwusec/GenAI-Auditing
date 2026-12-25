@@ -88,6 +88,12 @@ function checkRelayConfig(llmRelay) {
   }
 }
 
+// The demo's own endpoint takes only the messages; the relay decides the rest.
+function chatRequest(llmRelay, body) {
+  if (llmRelay.backend === 'demo') return ['/api/demo/chat', { method: 'POST', body: { messages: body.messages, stream: body.stream } }];
+  return ['/chat', { method: 'POST', body: { ...body, relay: llmRelay } }];
+}
+
 /**
  * @param {{relayClient: import('./relayClient').RelayClient}} options
  */
@@ -105,7 +111,7 @@ export function createApiClient({ relayClient }) {
       checkRelayConfig(llmRelay);
       const messages = toLlmMessages(contextMessages);
       if (llmRelay.backend === 'webllm') return runWebLLM(messages, llmRelay, {});
-      const res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, studyId, relay: llmRelay } });
+      const res = await relayClient.fetch(...chatRequest(llmRelay, { messages, pid, studyId }));
       let data = null;
       try { data = await res.json(); } catch (_) { /* ignore */ }
       if (res.ok) return { status: 'success', data };
@@ -138,7 +144,8 @@ export function createApiClient({ relayClient }) {
 
       let res;
       try {
-        res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, studyId, relay: llmRelay, stream: true }, signal });
+        const [path, request] = chatRequest(llmRelay, { messages, pid, studyId, stream: true });
+        res = await relayClient.fetch(path, { ...request, signal });
       } catch (err) {
         if (wasAborted(err, signal)) return { status: 'aborted', partial: '' };
         console.error('[ERROR] Error sending chat message:', err.message);

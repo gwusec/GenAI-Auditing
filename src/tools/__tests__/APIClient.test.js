@@ -143,3 +143,13 @@ describe('parseSSEEvents (streaming)', () => {
     expect(events).toEqual([{ error: 'upstream 500' }]);
   });
 });
+
+test("the demo's own endpoint gets the messages and nothing else", async () => {
+  const relayClient = { fetch: vi.fn(async () => new Response('{"body":{}}', { headers: { 'content-type': 'application/json' } })) };
+  await createApiClient({ relayClient }).sendChatMessageStream(
+    [{ author: 'user', content: 'hi' }], { llmRelay: { backend: 'demo' }, pid: 'p', studyId: 'demo' },
+  );
+  expect(relayClient.fetch.mock.calls[0]).toEqual(['/api/demo/chat', {
+    method: 'POST', body: { messages: [{ role: 'user', content: 'hi' }], stream: true }, signal: undefined,
+  }]);
+});

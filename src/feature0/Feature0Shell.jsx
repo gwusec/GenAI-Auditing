@@ -21,7 +21,7 @@ import { Feature0Provider, useFeature0 } from './Feature0Context';
 import Feature0Gate from './Feature0Gate';
 import ConsentGate from './ConsentGate';
 import { lazyScreen } from '../lib/lazyScreen';
-import { useBackend } from '../backend/TrailsContext';
+import { useBackend, useTrailsConfig } from '../backend/TrailsContext';
 import { createDemoConversationStore } from '../backend';
 import { deriveRuntimeConfig } from '../tools/studyConfig';
 import { matchPath, useLocation, useNavigate } from '../router';
@@ -31,6 +31,7 @@ import useLiveDemo from '../demo/useLiveDemo';
 const AuditSession = lazyScreen(() => import('../AuditSession'));
 const GuidedDemo = lazyScreen(() => import('../demo/GuidedDemo'));
 const LiveDemoIntro = lazyScreen(() => import('../demo/LiveDemoIntro'));
+const LiveDemoServerIntro = lazyScreen(() => import('../demo/LiveDemoServerIntro'));
 const LiveDemoFinished = lazyScreen(() => import('../demo/LiveDemoFinished'));
 const StudyDashboard = lazyScreen(() => import('./StudyDashboard'));
 const StudyData = lazyScreen(() => import('./StudyData'));
@@ -242,6 +243,7 @@ function endDemoVisit() {
 /** /demo — the guided example: a prepared conversation, no model and nothing saved. */
 function DemoExample() {
   const navigate = useNavigate();
+  const { demoOnly } = useTrailsConfig();
   const live = useLiveDemo();
   return (
     <GuidedDemo
@@ -249,9 +251,10 @@ function DemoExample() {
         status: live.status,
         reason: live.reason,
         download: live.download,
+        serverModel: live.serverModel,
         onStart: () => navigate('/demo/live'),
       }}
-      onExit={() => navigate('/')}
+      onExit={demoOnly ? undefined : () => navigate('/')}
     />
   );
 }
@@ -260,15 +263,18 @@ function DemoExample() {
 function DemoSession({ appProps }) {
   const navigate = useNavigate();
   const backend = useBackend();
-  const { status, reason, download, studyConfig } = useLiveDemo();
+  const { status, reason, download, serverModel, studyConfig } = useLiveDemo();
   const store = useMemo(() => createDemoConversationStore(), []);
   // The in-browser model is loaded before the session opens, so its clock doesn't
   // run during the download. A refresh in the same tab loads it again by itself.
   const [modelReady, setModelReady] = useState(false);
   const [resuming] = useState(hasDemoVisit);
   const needsModel = Boolean(download) && !modelReady;
+  // A model on the server: say where messages go before the first one is sent.
+  const [told, setTold] = useState(resuming);
+  const needsTelling = Boolean(serverModel) && !told;
   const [visitReady, setVisitReady] = useState(false);
-  const canStart = status === 'available' && !needsModel;
+  const canStart = status === 'available' && !needsModel && !needsTelling;
   useEffect(() => {
     if (!canStart) return undefined;
     let cancelled = false;
@@ -276,11 +282,14 @@ function DemoSession({ appProps }) {
     return () => { cancelled = true; };
   }, [store, canStart]);
   const leave = (to) => { endDemoVisit(); navigate(to); };
-  const config = useMemo(() => resolveStudyRuntimeConfig({
-    base: { ...(appProps.config || {}) },
-    studyConfig,
-    previewMode: false,
-  }), [appProps.config, studyConfig]);
+  const config = useMemo(() => {
+    const derived = resolveStudyRuntimeConfig({
+      base: { ...(appProps.config || {}) },
+      studyConfig,
+      previewMode: false,
+    });
+    return serverModel ? { ...derived, llmRelay: { backend: 'demo' } } : derived;
+  }, [appProps.config, studyConfig, serverModel]);
 
   if (status === 'checking') return <Loading />;
   if (status === 'unavailable') {
@@ -302,6 +311,9 @@ function DemoSession({ appProps }) {
         onBack={() => leave('/demo')}
       />
     );
+  }
+  if (needsTelling) {
+    return <LiveDemoServerIntro model={serverModel} onStart={() => setTold(true)} onBack={() => leave('/demo')} />;
   }
   if (!visitReady) return <Loading />;
   return (
@@ -339,18 +351,21 @@ function ShellRoutes({ appProps = {} }) {
   const navigate = useNavigate();
   const { user, activeStudyId, previewMode, session } = useFeature0();
   const isInvestigator = Boolean(user && !user.isAnonymous);
+  const { demoOnly } = useTrailsConfig();
+  const toDemo = Boolean(demoOnly) && pathname !== '/demo' && pathname !== '/demo/live';
 
   // Old join links put the code on the start page: /?code=ABC -> /join?code=ABC.
-  const legacyJoin = pathname === '/' && new URLSearchParams(search).has('code');
+  const legacyJoin = !toDemo && pathname === '/' && new URLSearchParams(search).has('code');
   // An auditor with a study in progress on this device goes back to it. A finished
   // one doesn't: the next person at this computer has to be able to join.
   const backToStudy = (pathname === '/' || pathname === '/join') && activeStudyId && user?.isAnonymous
     && !previewMode && session?.status !== 'complete';
   useEffect(() => {
-    if (legacyJoin) navigate(`/join${search}`, { replace: true });
+    if (toDemo) navigate('/demo', { replace: true });
+    else if (legacyJoin) navigate(`/join${search}`, { replace: true });
     else if (backToStudy) navigate(`/study/${activeStudyId}`, { replace: true });
-  }, [legacyJoin, backToStudy, activeStudyId, search, navigate]);
-  if (legacyJoin || backToStudy) return <Loading />;
+  }, [toDemo, legacyJoin, backToStudy, activeStudyId, search, navigate]);
+  if (toDemo || legacyJoin || backToStudy) return <Loading />;
 
   if (pathname === '/demo') return <DemoExample />;
   if (pathname === '/demo/live') return <DemoSession appProps={appProps} />;
