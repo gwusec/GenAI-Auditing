@@ -10,12 +10,14 @@ const cors = require('cors');
 const { resolveDecoding, ensureSystemMessage, createRateCeiling } = require('./relayHelpers');
 const { createAuthVerifier, requireUser } = require('./auth');
 const { securityHeaders, corsDelegate } = require('./security');
+const { createStudyLookup, isStudyId } = require('./studies');
 const {
-  RelayError, resolveTarget, pickOllamaServer, checkModelId, canStream, chatOnce, chatStream,
+  RelayError, resolveTarget, pickOllamaServer, checkModelId, canStream, chatOnce, chatStream, omittedSettings,
   pumpLines, listOllamaModels, listOpenAiModels, startOllamaPull,
 } = require('./providers');
 
 const MAX_MESSAGE_CHARS = 100000;
+const TEST_CHAT_TIMEOUT_MS = 45 * 1000;
 const PULL_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
@@ -142,9 +144,9 @@ function readBuildInfo(dir) {
 
 /**
  * @param {object} config from loadConfig()
- * @param {{verifier?: object|null, staticDir?: string|null}} options
+ * @param {{verifier?: object|null, studies?: object|null, staticDir?: string|null}} options
  */
-function createApp(config, { verifier = createAuthVerifier(config.auth), staticDir = null } = {}) {
+function createApp(config, { verifier = createAuthVerifier(config.auth), studies = createStudyLookup(config.auth), staticDir = null } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -196,13 +198,30 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
   });
 
   // --- Chat ------------------------------------------------------------------
+  // Which model and instructions a chat uses. In a study they come from the
+  // study's saved settings, never from the request. Without a study (an
+  // investigator trying the demo), or without a way to look studies up (local
+  // backend, or no service-role key yet), they come from the request.
+  async function relayForRequest({ studyId, relay }, user) {
+    if (studies && isStudyId(studyId)) return studies.relayFor(studyId, user.id);
+    if (studies && user.isAnonymous) throw new RelayError(403, 'Join a study to chat.');
+    if (relay && relay.fromStudy) {
+      throw new RelayError(503, "This server can't read the study's settings yet. Whoever runs it needs to set SUPABASE_SERVICE_ROLE_KEY.");
+    }
+    return relay;
+  }
+
   app.post('/chat', chatPerIp, signedIn, chatPerUser, route(async (req, res) => {
-    const { messages, relay, stream } = req.body || {};
+    const { messages, stream } = req.body || {};
     const problem = checkMessages(messages, config.limits.maxMessages);
     if (problem) return res.status(400).json({ statusCode: 400, error: problem });
 
+    let relay;
     let target;
-    try { target = resolveTarget(relay, config); } catch (err) { return sendFailure(res, describeFailure(err)); }
+    try {
+      relay = await relayForRequest(req.body, req.user);
+      target = resolveTarget(relay, config);
+    } catch (err) { return sendFailure(res, describeFailure(err)); }
 
     const decoding = resolveDecoding(relay, { maxTokensCap: config.limits.maxTokensCap });
     const outgoing = ensureSystemMessage(messages.map((m) => ({ role: m.role, content: m.content })), relay.systemPrompt);
@@ -233,7 +252,8 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
 
   // --- Study setup (investigators) --------------------------------------------
   // One endpoint for the study editor's model picker: the models available for a
-  // relay config, plus whether the configured model is ready. Body: { relay }.
+  // relay config, plus whether the configured model is ready. Body: { relay, test }.
+  // With `test`, a hosted model also gets one short real message.
   // Reply: { ok, models: [{ name, size?, parameterSize?, quantization?, family?, modifiedAt? }],
   //          status: { ok, stage: 'ready'|'model'|'key'|'reachability'|'config', message }, error? }
   app.post('/api/models', setupPerIp, investigator, route(async (req, res) => {
@@ -248,6 +268,22 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
       const message = describeFailure(err).message;
       return res.json({ ok: false, models: [], error: message, status: { ok: false, stage: 'config', message } });
     }
+
+    // The only sure way to know a key, model name and settings work together.
+    const testChat = async () => {
+      const decoding = resolveDecoding(relay, { maxTokensCap: 64 });
+      const messages = ensureSystemMessage([{ role: 'user', content: 'Reply with the word OK.' }], '');
+      try {
+        await chatOnce(target, messages, decoding, { timeoutMs: TEST_CHAT_TIMEOUT_MS });
+      } catch (err) {
+        const reason = err.providerMessage ? ` It said: ${err.providerMessage.slice(0, 300)}` : '';
+        return { ok: false, stage: 'model', message: `${describeFailure(err, { target }).message}${reason}` };
+      }
+      const omitted = omittedSettings(target);
+      const note = omitted.length ? ` This model doesn't accept ${omitted.join(' or ')}, so it runs without ${omitted.length > 1 ? 'them' : 'it'}.` : '';
+      return { ok: true, stage: 'ready', message: `"${target.model}" replied to a test message.${note}` };
+    };
+    const test = Boolean(req.body.test);
 
     const wanted = target.kind === 'ollama' ? (relay.ollamaModel || '').trim() : (target.model || '');
     try {
@@ -272,7 +308,9 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
       if (target.format === 'openai') {
         const ids = await listOpenAiModels(target, { timeoutMs: t });
         const present = !wanted || ids.length === 0 || ids.includes(wanted);
-        const status = present
+        const status = test && wanted
+          ? await testChat()
+          : present
           ? { ok: true, stage: wanted ? 'ready' : 'reachability', message: `Reached ${target.baseUrl} and credentials are accepted.` }
           : { ok: false, stage: 'model', message: `Reached ${target.baseUrl}, but model "${wanted}" was not listed.` };
         return res.json({ ok: true, models: ids.map((name) => ({ name })), status });
@@ -281,7 +319,9 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
       return res.json({
         ok: true,
         models: [],
-        status: { ok: true, stage: 'config', message: `Config for ${target.provider} looks complete. It will be verified on the first chat.` },
+        status: test && wanted
+          ? await testChat()
+          : { ok: true, stage: 'config', message: `An API key for ${target.provider} is set. ${wanted ? 'Use "Test connection"' : 'Choose a model, then use "Test connection"'} to send a short message.` },
       });
     } catch (err) {
       const message = describeFailure(err, { target }).message;
@@ -304,6 +344,7 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
 
     const guard = createGuard(res, Math.max(config.requestTimeoutMs, PULL_IDLE_TIMEOUT_MS));
     try {
+      let succeeded = false;
       const stream = await startOllamaPull(url, model, { signal: guard.signal, timeoutMs: t });
       setupSSE(res);
       await pumpLines(stream, (line) => {
@@ -316,9 +357,10 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
         const completed = typeof obj.completed === 'number' ? obj.completed : undefined;
         const percent = total ? Math.min(100, Math.round(((completed || 0) / total) * 100)) : undefined;
         sseWrite(res, { status: obj.status || '', digest: obj.digest, total, completed, percent });
-        return obj.status === 'success' ? { done: true } : {};
+        succeeded = obj.status === 'success';
+        return { done: succeeded };
       }, { signal: guard.signal });
-      sseWrite(res, { done: true });
+      sseWrite(res, succeeded ? { done: true } : { error: 'Ollama stopped before the download finished. Try again to continue it.' });
       res.end();
     } catch (err) {
       if (guard.reason() === 'client-gone') return;

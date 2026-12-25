@@ -250,3 +250,11 @@
   .message-row { animation: none; }
   .stream-caret { animation: none; }
 }
+
+/* Lists, headings and tables in a message (Tailwind's reset removes their look). */
+.message-content ul { list-style: disc; padding-left: 1.4em; margin: 0.4em 0; }
+.message-content ol { list-style: decimal; padding-left: 1.6em; margin: 0.4em 0; }
+.message-content li > p { margin: 0; }
+.message-content :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; margin: 0.6em 0 0.3em; }
+.message-content table { display: block; overflow-x: auto; border-collapse: collapse; margin: 0.4em 0; }
+.message-content :is(th, td) { border: 1px solid hsl(var(--border)); padding: 0.25em 0.6em; text-align: left; }

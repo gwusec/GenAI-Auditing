@@ -13,6 +13,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Logout as LogoutIcon } from '../components/ui/icons';
 import AuditSession from '../AuditSession';
 import { Feature0Provider, useFeature0 } from './Feature0Context';
@@ -46,16 +47,35 @@ export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
 }
 
 // Small floating control to leave an audit session (demo / preview / auditor).
-function ExitBar({ label, onExit }) {
+// `confirm` asks first: a participant who leaves can't come back.
+function ExitBar({ label, onExit, confirm = false }) {
+  const [asking, setAsking] = useState(false);
   return (
-    <Button
-      onClick={onExit}
-      size="sm"
-      className="fixed right-3 top-3 z-[2000] bg-black/70 text-white hover:bg-black/85"
-    >
-      <LogoutIcon />
-      {label}
-    </Button>
+    <>
+      <Button
+        onClick={confirm ? () => setAsking(true) : onExit}
+        size="sm"
+        className="fixed right-3 top-3 z-[2000] bg-black/70 text-white hover:bg-black/85"
+      >
+        <LogoutIcon />
+        {label}
+      </Button>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Leave the study?</DialogTitle>
+            <DialogDescription>
+              You haven&apos;t finished yet. If you leave now, your participation ends and you can&apos;t come back to
+              this conversation. Your messages so far are kept; answers you haven&apos;t submitted are not.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={onExit}>Leave the study</Button>
+            <Button onClick={() => setAsking(false)}>Stay</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -74,7 +94,7 @@ function StudySession({ appProps, onExit }) {
   const backend = useBackend();
   const {
     user, activeStudyId, activeStudy, previewMode, session,
-    consentAgreed, recordConsent, attachConversation, completeConversation,
+    completion, consentAgreed, recordConsent, attachConversation, completeConversation,
   } = useFeature0();
 
   const runtimeConfig = useMemo(() => resolveStudyRuntimeConfig({
@@ -107,7 +127,7 @@ function StudySession({ appProps, onExit }) {
 
   return (
     <>
-      <ExitBar label="Exit" onExit={onExit} />
+      <ExitBar label="Exit" onExit={onExit} confirm={!previewMode && session?.status !== 'complete'} />
       <AuditSession
         {...appProps}
         key={`${activeStudyId}:${user.id}`}
@@ -118,6 +138,7 @@ function StudySession({ appProps, onExit }) {
         config={runtimeConfig}
         onConversationStart={attachConversation}
         onConversationComplete={completeConversation}
+        completion={completion}
       />
     </>
   );

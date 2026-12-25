@@ -48,6 +48,7 @@ export function Feature0Provider({ children }) {
   const [resuming, setResuming] = useState(false);
   const [session, setSession] = useState(null);          // current AuditorSession
   const [consentAgreed, setConsentAgreed] = useState(false);
+  const [completion, setCompletion] = useState(null);   // arrives once the participant has finished
 
   useEffect(() => {
     const off = auth.onAuthChange((u) => setUser(u));
@@ -64,6 +65,7 @@ export function Feature0Provider({ children }) {
     setActiveStudy(null);
     setPreviewMode(false);
     setSession(null);
+    setCompletion(null);
     setConsentAgreed(false);
   }, [auth]);
 
@@ -174,6 +176,7 @@ export function Feature0Provider({ children }) {
     // Open the auditor session first so the audit session starts with its id.
     const s = await startSession(study || { id: studyId }, current.id, { capture: true });
     setPreviewMode(false);
+    setCompletion(null);
     setConsentAgreed(false);
     setActiveStudyId(studyId);
     // Remember the study (+ session) so a page refresh resumes it (see resume effect).
@@ -211,12 +214,20 @@ export function Feature0Provider({ children }) {
 
   // Mark a conversation complete (progresses the session toward N).
   const completeConversation = useCallback(async (conversationId) => {
-    if (!session) return;
-    try {
-      const updated = await sessions.completeConversation(session.id, conversationId);
-      setSession(updated);
-    } catch (err) { console.warn('Could not mark conversation complete:', err?.message || err); }
-  }, [session, sessions]);
+    if (session) {
+      try {
+        const updated = await sessions.completeConversation(session.id, conversationId);
+        setSession(updated);
+      } catch (err) { console.warn('Could not mark conversation complete:', err?.message || err); }
+    }
+    // The database sends a participant the completion code only now.
+    if (activeStudy?.config?.participantCopy) {
+      try {
+        const study = await studies.getStudy(activeStudy.id);
+        setCompletion(study?.config?.completion ?? { code: null, redirectUrl: null });
+      } catch (err) { console.warn('Could not load the completion code:', err?.message || err); }
+    }
+  }, [session, sessions, activeStudy, studies]);
 
   // Leave the audit session and return to the dashboard / gate.
   const exitStudy = useCallback(() => {
@@ -229,6 +240,7 @@ export function Feature0Provider({ children }) {
     setActiveStudy(null);
     setPreviewMode(false);
     setSession(null);
+    setCompletion(null);
     setConsentAgreed(false);
   }, [auth]);
 
@@ -243,10 +255,10 @@ export function Feature0Provider({ children }) {
     auth, studies, sessions, user,
     activeStudyId, setActiveStudyId, activeStudy, loadStudy,
     previewMode, resuming, hasSavedSessionFor,
-    session, consentAgreed, recordConsent, attachConversation, completeConversation,
+    session, completion, consentAgreed, recordConsent, attachConversation, completeConversation,
     signIn, signUp, signOut, joinWithCode, previewStudy, exitStudy,
   }), [auth, studies, sessions, user, activeStudyId, activeStudy, loadStudy, previewMode, resuming,
-       hasSavedSessionFor, session, consentAgreed, recordConsent, attachConversation, completeConversation,
+       hasSavedSessionFor, session, completion, consentAgreed, recordConsent, attachConversation, completeConversation,
        signIn, signUp, signOut, joinWithCode, previewStudy, exitStudy]);
 
   return <Feature0Context.Provider value={value}>{children}</Feature0Context.Provider>;

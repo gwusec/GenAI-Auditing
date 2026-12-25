@@ -1,7 +1,7 @@
 // Auth provider implementations. The app gets its auth provider from the Backend
 // (src/backend); this factory builds one by kind (backend + tests).
 
-import MockAuthProvider from './MockAuthProvider';
+import MockAuthProvider, { MIN_PASSWORD_LENGTH } from './MockAuthProvider';
 import SupabaseAuthProvider from './SupabaseAuthProvider';
 
 /**
@@ -21,5 +21,5 @@ export function createAuthProvider(kind = 'mock', options = {}) {
   }
 }
 
-export { MockAuthProvider, SupabaseAuthProvider };
+export { MockAuthProvider, SupabaseAuthProvider, MIN_PASSWORD_LENGTH };
 export default createAuthProvider;
