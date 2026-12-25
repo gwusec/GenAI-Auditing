@@ -1,5 +1,7 @@
 // toTidyRows — project a study's conversations into TIDY / LONG rows:
 //
+//   session        one per person's run through the study: consent, recruitment
+//                  ID, launch link values and progress (needs the sessions)
 //   conversation   one per conversation, so every conversation appears (even
 //                  one with no answers yet), with its state and timestamps
 //   message        one per message in the chat (auditor, chatbot, or an edit),
@@ -32,7 +34,7 @@ export const TIDY_COLUMNS = [
   'model_config_version',
   'config_version',
   'config_hash',
-  'observation_type', // conversation | message | event | reaction | highlight | likert | text_response
+  'observation_type', // session | conversation | message | event | reaction | highlight | likert | text_response
   'message_id',
   'parent_message_id', // message: the message it answers or replaces (an edit)
   'author', // message: user | bot
@@ -48,6 +50,14 @@ export const TIDY_COLUMNS = [
   'comment',
   'conversation_start',
   'conversation_end',
+  // session rows only
+  'recruitment_id', // e.g. the Prolific ID the join link carried
+  'launch_metadata', // every value the join link carried, as JSON
+  'consent_version',
+  'consent_timestamp',
+  'completed_conversations',
+  'expected_conversations',
+  'session_start',
 ];
 
 /** The row types that are auditor observations (what the dashboard counts). */
@@ -127,6 +137,42 @@ function chatRows(base, conv) {
   return rows;
 }
 
+// What recruitment platforms call the participant in the study link: Prolific,
+// MTurk, SONA, then common names. Compared without case, '_' or '-'.
+const RECRUITMENT_KEYS = ['prolificpid', 'workerid', 'surveycode', 'participantid', 'pid'];
+
+/** The participant's ID on the recruitment platform, from the captured link values. */
+export function recruitmentId(launchMetadata) {
+  const entries = Object.entries(launchMetadata || {}).map(([k, v]) => [k.toLowerCase().replace(/[_-]/g, ''), v]);
+  for (const key of RECRUITMENT_KEYS) {
+    const found = entries.find(([k, v]) => k === key && v);
+    if (found) return found[1];
+  }
+  return '';
+}
+
+function sessionRow(s) {
+  // The access code is how they got in, not data about them.
+  const { code: _code, ...launch } = s.launchMetadata || {};
+  const started = s.createdAt == null ? null : new Date(s.createdAt).getTime();
+  return {
+    observation_type: 'session',
+    session_id: firstDefined(s.id),
+    user_id: firstDefined(s.auditorId),
+    study_id: firstDefined(s.studyId),
+    state: firstDefined(s.status),
+    config_version: firstDefined(s.configVersion),
+    config_hash: firstDefined(s.configHash),
+    recruitment_id: recruitmentId(launch),
+    launch_metadata: Object.keys(launch).length ? JSON.stringify(launch) : '',
+    consent_version: firstDefined(s.consentRecord?.version),
+    consent_timestamp: firstDefined(s.consentRecord?.timestamp),
+    completed_conversations: firstDefined(s.completedConversations),
+    expected_conversations: firstDefined(s.expectedConversations),
+    session_start: Number.isFinite(started) ? started : '',
+  };
+}
+
 // Normalize a row to the full column set in order.
 function fillColumns(row) {
   const out = {};
@@ -137,11 +183,12 @@ function fillColumns(row) {
 /**
  * @param {Array<object>} conversations conversations for one study (Conversation
  *   instances or plain deserialized objects)
- * @returns {Array<object>} tidy/long rows, each with every TIDY_COLUMNS key: per
- *   conversation, its row, then its chat rows, then its observations
+ * @param {Array<object>} [sessions] the study's auditor sessions
+ * @returns {Array<object>} tidy/long rows, each with every TIDY_COLUMNS key: a row
+ *   per session, then per conversation, its row, then its chat rows, then its observations
  */
-export function toTidyRows(conversations) {
-  const rows = [];
+export function toTidyRows(conversations, sessions = []) {
+  const rows = (sessions || []).map(sessionRow);
   for (const conv of conversations || []) {
     const base = conversationBase(conv);
     const audit = conv?.audit || {};
@@ -196,19 +243,26 @@ export function toTidyRows(conversations) {
   return rows.map(fillColumns);
 }
 
-// Flatten one questionnaire answer into tidy rows. Matrix answers expand to one
-// row per sub-question (question_key "q.row"); arrays are joined; strings become
-// text_response, everything else (numbers/booleans/ratings) becomes likert.
-function questionnaireRows(base, question, answer) {
-  if (answer && typeof answer === 'object' && !Array.isArray(answer)) {
-    return Object.entries(answer).map(([sub, val]) => ({
-      ...base, observation_type: 'likert', question_key: `${question}.${sub}`, value: firstDefined(val),
-    }));
-  }
+const isObject = (v) => v !== null && typeof v === 'object';
+
+// Flatten one questionnaire answer into tidy rows, however deeply it nests:
+//   matrix            { row: value }             -> "q.row"
+//   matrix dropdown   { row: { column: value }}  -> "q.row.column"
+//   repeating panel   [{ field: value }, ...]    -> "q[0].field", "q[1].field"
+//   multi-select      ['a', 'b']                 -> "a; b" in one row
+// A plain string becomes text_response, everything else (numbers, booleans,
+// ratings and any choice inside a matrix) becomes likert.
+function questionnaireRows(base, question, answer, nested = false) {
   if (Array.isArray(answer)) {
+    if (answer.some(isObject)) {
+      return answer.flatMap((item, i) => questionnaireRows(base, `${question}[${i}]`, item, true));
+    }
     return [{ ...base, observation_type: 'text_response', question_key: question, value: answer.join('; ') }];
   }
-  const type = typeof answer === 'string' ? 'text_response' : 'likert';
+  if (isObject(answer)) {
+    return Object.entries(answer).flatMap(([sub, val]) => questionnaireRows(base, `${question}.${sub}`, val, true));
+  }
+  const type = typeof answer === 'string' && !nested ? 'text_response' : 'likert';
   return [{ ...base, observation_type: type, question_key: question, value: firstDefined(answer) }];
 }
 

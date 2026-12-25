@@ -49,6 +49,7 @@ export class IndexedDBStore extends BaseConversationStore {
   async appendChatEvent(id, event, state = null) {
     return this.db.transaction('rw', this.db.conversations, async () => {
       const conv = await this.db.conversations.get(id);
+      if (conversationRules.hasEvent(conv, event)) return conv;
       conversationRules.assertOpen(conv, state);
       conv.chatEvents = [...(conv.chatEvents || []), event];
       if (state) conv.state = state;

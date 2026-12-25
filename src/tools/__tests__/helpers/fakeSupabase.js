@@ -5,7 +5,7 @@
 // makes, the query-builder chains the services use, and the SQL RPCs
 // (redeem_access_code, append_chat_event, complete_conversation,
 // attach_conversation_to_session, complete_session_conversation as of
-// migrations 0003-0006), plus one row-level rule from 0006: an update to a
+// migrations 0003-0007), plus one row-level rule from 0006: an update to a
 // conversation only reaches the caller's own open chat.
 //
 // What it does NOT model: the rest of row-level security. The policies are
@@ -33,10 +33,11 @@ const FOREIGN_KEYS = {
   auditor_sessions: { study_id: 'studies' },
 };
 
-export function createFakeSupabase() {
+/** @param {{maxRows?: number}} [options] the API's "Max rows" setting: longer results are cut off silently */
+export function createFakeSupabase({ maxRows = 1000 } = {}) {
   const tables = {
     profiles: [], studies: [], study_members: [], access_codes: [],
-    conversations: [], auditor_sessions: [], message_reactions: [],
+    conversations: [], auditor_sessions: [], message_reactions: [], study_config_versions: [],
   };
   const users = new Map(); // id -> { id, email, password, is_anonymous, user_metadata }
   let currentUser = null;
@@ -108,7 +109,7 @@ export function createFakeSupabase() {
   // --- query builder --------------------------------------------------------
   function from(table) {
     if (!tables[table]) throw new Error(`fakeSupabase: unknown table ${table}`);
-    const q = { op: 'select', columns: '*', payload: null, filters: [], order: null, returning: false, mode: 'many' };
+    const q = { op: 'select', columns: '*', payload: null, filters: [], order: [], range: null, returning: false, mode: 'many' };
     const builder = {
       select(columns = '*') { if (q.op === 'select') q.columns = columns; else q.returning = true; return builder; },
       insert(payload) { q.op = 'insert'; q.payload = payload; return builder; },
@@ -121,7 +122,16 @@ export function createFakeSupabase() {
         q.filters.push((r) => (val === null ? r[col] !== null && r[col] !== undefined : r[col] !== val));
         return builder;
       },
-      order(col, { ascending = true } = {}) { q.order = { col, ascending }; return builder; },
+      order(col, { ascending = true } = {}) { q.order.push({ col, ascending }); return builder; },
+      range(from, to) { q.range = [from, to]; return builder; },
+      upsert(payload, { onConflict, ignoreDuplicates } = {}) {
+        const cols = onConflict.split(',');
+        const exists = tables[table].some((r) => cols.every((c) => r[c] === payload[c]));
+        if (exists && !ignoreDuplicates) throw new Error('fakeSupabase: only ignoreDuplicates upserts are supported');
+        q.op = exists ? 'noop' : 'insert';
+        q.payload = payload;
+        return builder;
+      },
       single() { q.mode = 'single'; return builder; },
       maybeSingle() { q.mode = 'maybeSingle'; return builder; },
       then(resolve, reject) { return Promise.resolve().then(() => run(table, q)).then(resolve, reject); },
@@ -153,6 +163,8 @@ export function createFakeSupabase() {
     const rows = tables[table];
     const match = (r) => q.filters.every((f) => f(r));
 
+    if (q.op === 'noop') return { data: null, error: null };
+
     if (q.op === 'insert') {
       const incoming = (Array.isArray(q.payload) ? q.payload : [q.payload]).map((r) => withDefaults(table, clone(r)));
       for (const r of incoming) {
@@ -183,14 +195,17 @@ export function createFakeSupabase() {
     }
 
     let result = rows.filter(match);
-    if (q.order) {
-      const { col, ascending } = q.order;
-      result = [...result].sort((a, b) => ((a[col] > b[col]) - (a[col] < b[col])) * (ascending ? 1 : -1));
+    if (q.order.length) {
+      result = [...result].sort((a, b) => q.order.reduce((d, { col, ascending }) => (
+        d || ((a[col] > b[col]) - (a[col] < b[col])) * (ascending ? 1 : -1)
+      ), 0));
     }
+    if (q.range) result = result.slice(q.range[0], q.range[1] + 1);
+    result = result.slice(0, maxRows);
     return shape(result.map((r) => embed(table, q.columns, r)), q.mode);
   }
 
-  // --- RPCs (mirror migrations 0003-0006) -----------------------------------
+  // --- RPCs (mirror migrations 0003-0007) -----------------------------------
   const rpcs = {
     redeem_access_code({ p_code }) {
       if (!uid()) throw pgError('P0001', 'Not authenticated');
@@ -214,6 +229,7 @@ export function createFakeSupabase() {
       }
       const conv = tables.conversations.find((c) => c.id === p_conversation_id && c.auditor_id === uid());
       if (!conv) throw pgError('P0001', 'Conversation not found or not yours');
+      if (p_event?.id && (conv.chat_events || []).some((e) => e.id === p_event.id)) return null; // 0007
       if (conv.state !== 'chat') throw pgError('P0001', 'This conversation has ended; it can no longer be changed');
       conv.chat_events = [...(conv.chat_events || []), clone(p_event)];
       if (p_state != null) conv.state = p_state;

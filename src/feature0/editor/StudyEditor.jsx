@@ -20,6 +20,7 @@ import QuestionnaireAuthor from '../../components/QuestionnaireAuthor/Questionna
 import { useFeature0 } from '../Feature0Context';
 import { useHref, useNavigate } from '../../router';
 import { withStudyConfigDefaults, validateStudyConfig, PROVIDER_META } from '../../tools/studyConfig';
+import { recordConfigVersion } from '../../tools/studies/recordConfigVersion';
 import { useRelayConfig } from '../../backend/TrailsContext';
 import { ModelSection, ConversationSection, AuditToggles, ConsentSection, FieldGroup } from './StudyConfigSections';
 
@@ -164,9 +165,12 @@ export default function StudyEditor({ studyId, section = 'details' }) {
   const save = async () => {
     setSaving(true); setError(null);
     try {
+      // Keep the settings about to be replaced: data may have been collected with them.
+      await recordConfigVersion(studies, study, user.id);
       const updated = await studies.updateStudy(study.id, user.id, {
         title: draft.title.trim(), description: draft.description.trim(), config: draft.config,
       });
+      await recordConfigVersion(studies, updated, user.id);
       setStudy(updated);
       const snap = snapshot(updated);
       setSaved(snap); setDraft(snap);

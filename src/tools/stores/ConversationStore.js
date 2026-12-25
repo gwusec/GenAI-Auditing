@@ -24,7 +24,8 @@
  *   only while the chat is open (throws ConversationClosedError after that)
  * @property {(id: string, event: object, state?: string) => Promise<void>} appendChatEvent
  *   append one chat event (+ optional state: 'chat' or 'audit') without rewriting
- *   the others; only while the chat is open
+ *   the others; only while the chat is open. An event already saved (same id) is
+ *   left as it is, so a retry can't store it twice
  * @property {(id: string, result: {audit: object, endTimestamp?: number}) => Promise<object>} completeConversation
  *   save the audit answers and mark the conversation complete in one write. Only
  *   from the audit state; calling it again on a complete one returns it unchanged.
@@ -63,10 +64,14 @@ export const isConversationClosedError = (err) =>
 const COMPLETABLE_STATES = ['audit', 'audit_likertresponse', 'audit_highlight', 'audit_textresponse'];
 
 /**
- * The rules migration 0006 enforces in Postgres, for the stores that keep data
+ * The rules migrations 0006 and 0007 enforce in Postgres, for the stores that keep data
  * in the browser (IndexedDBStore, MemoryStore), so both backends behave alike.
  */
 export const conversationRules = {
+  /** Is this event already saved (a retry after a lost response)? Then append nothing. */
+  hasEvent(conversation, event) {
+    return Boolean(event?.id) && (conversation?.chatEvents || []).some((e) => e?.id === event.id);
+  },
   /** Appends and updates: only while the chat is open, and only chat -> audit. */
   assertOpen(conversation, nextState = null) {
     if (!conversation) throw new Error('Conversation not found');

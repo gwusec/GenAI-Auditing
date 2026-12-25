@@ -67,7 +67,9 @@ A study picks its model in the study editor, from what the relay allows:
 1. **Investigator:** open the app, choose **I'm an investigator** and create an account (it
    lives in this browser). Create a study, pick its model and questionnaire, then **Open** it
    and generate an access code.
-2. **Auditors:** in the same browser, choose **I have an access code** and enter it.
+2. **Auditors:** in the same browser, choose **I have an access code** and enter it. Each
+   person who joins is recorded as a separate participant. When someone finishes, they choose
+   **Exit** so the next person can join. Sign out as the investigator first.
 3. **Data:** on the study's data page, download CSV or JSON. Export regularly: clearing the
    browser's site data deletes everything.
 

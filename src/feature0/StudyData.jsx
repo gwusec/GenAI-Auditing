@@ -17,7 +17,8 @@ import {
 import { useBackend } from '../backend/TrailsContext';
 import { useFeature0 } from './Feature0Context';
 import { useNavigate } from '../router';
-import { buildStudyExport, toTidyRows, summarizeRows, isObservation } from '../tools/export';
+import { recordConfigVersion } from '../tools/studies/recordConfigVersion';
+import { buildStudyExport, recruitmentId, toTidyRows, summarizeRows, isObservation } from '../tools/export';
 
 function download(filename, text, mime) {
   const blob = new Blob([text], { type: mime });
@@ -33,6 +34,19 @@ function download(filename, text, mime) {
 
 const slug = (s) => (s || 'study').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+/**
+ * Which conversations are an investigator's own preview. The session says so; one
+ * recorded before sessions did (or a conversation without a session) is judged by
+ * its user, as before.
+ */
+export function previewTest(sessions, investigatorIds) {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  return ({ sessionId, userId }) => {
+    const preview = byId.get(sessionId)?.preview;
+    return typeof preview === 'boolean' ? preview : investigatorIds.has(userId);
+  };
+}
+
 export default function StudyData({ studyId }) {
   const backend = useBackend();
   const { user } = useFeature0();
@@ -40,6 +54,8 @@ export default function StudyData({ studyId }) {
   const onBack = () => navigate('/');
   const [study, setStudy] = useState({ id: studyId, title: '' });
   const [all, setAll] = useState([]);
+  const [allSessions, setAllSessions] = useState([]);
+  const [configVersions, setConfigVersions] = useState([]);
   // Investigators' own preview runs are kept out of the data unless asked for.
   const [includePreviews, setIncludePreviews] = useState(false);
   // Local mode only: conversations saved in this browser before conversations
@@ -55,11 +71,22 @@ export default function StudyData({ studyId }) {
       if (!loaded) throw new Error('This study was not found, or you do not have access to it.');
       setStudy(loaded);
       const store = backend.conversations;
-      setAll(await store.listConversations({ studyId }));
+      // Covers studies last saved before copies of their settings were kept.
+      await recordConfigVersion(backend.studies, loaded, user.id);
+      const [conversationList, sessionList, versions] = await Promise.all([
+        store.listConversations({ studyId }),
+        backend.sessions.listSessionsForStudy(studyId),
+        backend.studies.listConfigVersions(studyId, user.id),
+      ]);
+      setAll(conversationList);
+      setAllSessions(sessionList);
+      setConfigVersions(versions);
       setUnlinked(backend.kind === 'local' ? await store.listConversations({ studyId: null }) : []);
     } catch (err) {
       setError(err.message || 'Could not load conversations for this study.');
       setAll([]);
+      setAllSessions([]);
+      setConfigVersions([]);
     } finally {
       setLoading(false);
     }
@@ -68,18 +95,32 @@ export default function StudyData({ studyId }) {
   useEffect(() => { load(); }, [load]);
 
   const investigatorIds = useMemo(() => new Set([study.ownerId, user.id].filter(Boolean)), [study.ownerId, user.id]);
-  const previewCount = useMemo(() => all.filter((c) => investigatorIds.has(c.userID)).length, [all, investigatorIds]);
+  const isPreview = useMemo(() => previewTest(allSessions, investigatorIds), [allSessions, investigatorIds]);
+  const previewCount = useMemo(
+    () => all.filter((c) => isPreview({ sessionId: c.sessionId, userId: c.userID })).length,
+    [all, isPreview],
+  );
   const conversations = useMemo(
-    () => (includePreviews ? all : all.filter((c) => !investigatorIds.has(c.userID))),
-    [all, includePreviews, investigatorIds],
+    () => (includePreviews ? all : all.filter((c) => !isPreview({ sessionId: c.sessionId, userId: c.userID }))),
+    [all, includePreviews, isPreview],
+  );
+  const sessions = useMemo(
+    () => (includePreviews ? allSessions : allSessions.filter((s) => !isPreview({ sessionId: s.id, userId: s.auditorId }))),
+    [allSessions, includePreviews, isPreview],
   );
 
-  const rows = useMemo(() => toTidyRows(conversations), [conversations]);
+  const rows = useMemo(() => toTidyRows(conversations, sessions), [conversations, sessions]);
   const summary = useMemo(() => summarizeRows(rows), [rows]);
 
-  const doExport = (kind, list = conversations, name = slug(study.title)) => {
-    const { csv, json } = buildStudyExport(list);
-    const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const downloadSettings = () => {
+    const versions = configVersions.map((v) => ({
+      config_hash: v.configHash, saved_at: new Date(v.savedAt).toISOString(), settings: v.config,
+    }));
+    download(`${slug(study.title)}-settings-${stamp}.json`, JSON.stringify(versions, null, 2), 'application/json');
+  };
+  const doExport = (kind, { list = conversations, sessionList = sessions, name = slug(study.title) } = {}) => {
+    const { csv, json } = buildStudyExport(list, sessionList);
     if (kind === 'csv') download(`${name}-${stamp}.csv`, csv, 'text/csv;charset=utf-8');
     else download(`${name}-${stamp}.json`, json, 'application/json');
   };
@@ -91,6 +132,8 @@ export default function StudyData({ studyId }) {
           <Button variant="ghost" onClick={onBack}><ArrowBackIcon />Back</Button>
           <Stack direction="row" spacing={1}>
             <Button variant="ghost" size="sm" onClick={load}><RefreshIcon />Refresh</Button>
+            <Button size="sm" variant="ghost"
+              onClick={downloadSettings} disabled={configVersions.length === 0}><DownloadIcon />Settings</Button>
             <Button size="sm" variant="outline"
               onClick={() => doExport('json')} disabled={rows.length === 0}><DownloadIcon />JSON</Button>
             <Button size="sm"
@@ -100,9 +143,10 @@ export default function StudyData({ studyId }) {
 
         <Typography variant="h5" className="mb-1 font-bold">{study.title}</Typography>
         <Typography variant="body2" color="text.secondary" className="mb-6">
-          Collected data — the CSV/JSON has a row per conversation, per message and chat event, and per
+          Collected data — the CSV/JSON has a row per participant session (recruitment ID, consent, progress), per conversation, per message and chat event, and per
           observation (reaction, highlight, or questionnaire answer), each carrying the study-condition provenance.
-          The config hash on each row tells data collected under different versions of the study config apart.
+          The config hash on each row tells data collected under different versions of the study config apart;
+          Settings downloads the exact settings behind each hash.
         </Typography>
 
         {error && (
@@ -128,7 +172,7 @@ export default function StudyData({ studyId }) {
             <AlertDescription>
               This browser also holds {unlinked.length} older conversation{unlinked.length === 1 ? '' : 's'} saved
               before conversations recorded their study, so {unlinked.length === 1 ? "it isn't" : "they aren't"} included above.{' '}
-              <button type="button" className="font-medium underline" onClick={() => doExport('json', unlinked, 'unlinked-conversations')}>
+              <button type="button" className="font-medium underline" onClick={() => doExport('json', { list: unlinked, sessionList: [], name: 'unlinked-conversations' })}>
                 Download them (JSON)
               </button>
             </AlertDescription>
@@ -183,6 +227,36 @@ export default function StudyData({ studyId }) {
                   </Box>
                 ))}
               </Card>
+            )}
+
+            {sessions.length > 0 && (
+              <>
+                <Typography variant="subtitle1" className="mb-2 font-semibold">Participants</Typography>
+                <Card className="mb-6 overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Session</TableHead>
+                        <TableHead>Recruitment ID</TableHead>
+                        <TableHead>Consent</TableHead>
+                        <TableHead className="text-right">Conversations</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {sessions.map((s) => (
+                        <TableRow key={s.id}>
+                          <TableCell className="font-mono text-xs">{String(s.id).slice(0, 8)}</TableCell>
+                          <TableCell>{recruitmentId(s.launchMetadata) || '—'}</TableCell>
+                          <TableCell>{s.consentRecord ? new Date(s.consentRecord.timestamp).toLocaleString() : '—'}</TableCell>
+                          <TableCell className="text-right">{`${s.completedConversations} of ${s.expectedConversations ?? '?'}`}</TableCell>
+                          <TableCell><Badge variant="secondary">{s.status === 'complete' ? 'complete' : 'in progress'}</Badge></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
+              </>
             )}
 
             <Typography variant="subtitle1" className="mb-2 font-semibold">Conversations</Typography>

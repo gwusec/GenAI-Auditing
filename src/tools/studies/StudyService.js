@@ -22,6 +22,8 @@ export class BaseStudyService {
   async createAccessCode() { return NI('createAccessCode'); } // (studyId, asUserId, {maxUses,expiresAt}) -> Code
   async redeemAccessCode() { return NI('redeemAccessCode'); } // (code, userId) -> studyId (adds auditor; refused unless study is open)
   async openStudy() { return NI('openStudy'); }              // (id, asUserId) -> Study (status -> open; SC-11)
+  async saveConfigVersion() { return NI('saveConfigVersion'); } // (studyId, asUserId, {configHash, config}): keep a copy of these settings (once per hash)
+  async listConfigVersions() { return NI('listConfigVersions'); } // (studyId, asUserId) -> [{configHash, config, savedAt}], oldest first
   async closeStudy() { return NI('closeStudy'); }            // (id, asUserId) -> Study (status -> closed; accepts no new sessions)
 }
 
