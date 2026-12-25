@@ -104,8 +104,10 @@ export function matchPath(pattern, pathname) {
       if (optional) continue;
       return null;
     }
-    if (seg.startsWith(':')) params[name] = decodeURIComponent(got[i]);
-    else if (seg !== got[i]) return null;
+    if (seg.startsWith(':')) {
+      // A damaged address (/studies/%) is just a page that doesn't exist.
+      try { params[name] = decodeURIComponent(got[i]); } catch { return null; }
+    } else if (seg !== got[i]) return null;
   }
   return got.length > want.length ? null : params;
 }

@@ -154,3 +154,23 @@ html:root {
   --font-family: theme('fontFamily.sans');
   --sjs-font-family: theme('fontFamily.sans');
 }
+
+/*
+ * Questionnaire scales (SurveyJS matrix): SurveyJS makes every column at least
+ * 120px wide, which pushed the last options off a laptop screen beside the
+ * transcript. Let the columns share the width instead; a pane too narrow even for
+ * that scrolls. Its circles are drawn with a 15%-grey shadow, so outline them.
+ */
+.sd-question:not(.sd-question--mobile) .sd-matrix__table .sd-table__cell:not(.sd-table__cell--empty):not(.sd-table__cell--actions):not(:empty) {
+  min-width: 56px;
+  padding-left: 4px;
+  padding-right: 4px;
+  overflow-wrap: break-word;
+}
+.sd-question:not(.sd-question--mobile) .sd-matrix__table .sd-table__cell .sv-string-viewer {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.sd-item:not(.sd-item--checked) .sd-item__decorator {
+  box-shadow: inset 0 0 0 1.5px hsl(var(--muted-foreground));
+}

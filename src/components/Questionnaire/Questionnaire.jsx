@@ -46,6 +46,7 @@ const SURVEY_THEME_VARS = {
 export default function Questionnaire({
   schema,
   data = null,
+  initialPage = 0,
   onComplete = () => {},
   onChange = () => {},
 }) {
@@ -56,14 +57,23 @@ export default function Questionnaire({
     return model;
   }, [schema]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Once per survey: back to the page a saved draft was on, and report text as it
+  // is typed, so a reload in the middle of a long answer keeps it.
+  useEffect(() => {
+    if (initialPage > 0) survey.currentPageNo = initialPage;
+    if (!schema?.textUpdateMode) survey.textUpdateMode = 'onTyping';
+  }, [survey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const handleComplete = (sender) => onComplete(sender.data);
-    const handleChange = (sender) => onChange(sender.data);
+    const handleChange = (sender) => onChange(sender.data, sender.currentPageNo);
     survey.onComplete.add(handleComplete);
     survey.onValueChanged.add(handleChange);
+    survey.onCurrentPageChanged.add(handleChange);
     return () => {
       survey.onComplete.remove(handleComplete);
       survey.onValueChanged.remove(handleChange);
+      survey.onCurrentPageChanged.remove(handleChange);
     };
   }, [survey, onComplete, onChange]);
 

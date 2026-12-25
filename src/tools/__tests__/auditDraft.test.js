@@ -1,5 +1,5 @@
 // The unfinished-audit draft: kept per conversation until the audit is saved.
-import { clearAuditDraft, loadAuditDraft, saveAuditDraft } from '../audit/auditDraft';
+import { clearAuditDraft, loadAuditDraft, loadAuditProgress, saveAuditDraft } from '../audit/auditDraft';
 
 const H = { id: 'a', messageId: 'm1', text: 'quick', startIndex: 4, displayText: 'quick', explanation: 'why', color: 0 };
 
@@ -42,4 +42,12 @@ test('a stored highlight without an id or colour gets one, so it can be removed'
   expect(typeof loaded.id).toBe('string');
   expect(loaded.id.length).toBeGreaterThan(0);
   expect(loaded.color).toBe(0);
+});
+
+test('the step, page and answers so far are kept with the highlights', () => {
+  saveAuditDraft('c1', [], { step: 1, answers: { q1: 'long text' }, page: 2 });
+  expect(loadAuditProgress('c1')).toEqual({ step: 1, answers: { q1: 'long text' }, page: 2 });
+  expect(loadAuditDraft('c1')).toEqual([]);
+  localStorage.setItem('trails.auditDraft:c1', JSON.stringify({ step: -3, answers: ['x'], page: 'two' }));
+  expect(loadAuditProgress('c1')).toEqual({ step: 0, answers: null, page: 0 });
 });

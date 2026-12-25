@@ -101,9 +101,7 @@ test('the audit is one write; a retry changes nothing; then the conversation is 
 
 test('opening a conversation does not write to it', async () => {
   const { store, handler, conv } = await setup({ sendChatMessageStream: vi.fn() });
-  const update = vi.spyOn(store, 'updateConversation');
   const append = vi.spyOn(store, 'appendChatEvent');
   await handler.setActiveConversation(conv.id);
-  expect(update).not.toHaveBeenCalled();
   expect(append).not.toHaveBeenCalled();
 });

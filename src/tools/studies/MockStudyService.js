@@ -155,6 +155,9 @@ export class MockStudyService extends BaseStudyService {
   async redeemAccessCode(code, userId) {
     const entry = this.codes.get((code || '').toUpperCase());
     if (!entry) throw new Error('Invalid access code');
+    // Already joined with this account: back in, without using up the code.
+    const joined = this.studies.get(entry.studyId);
+    if (joined?.status === 'open' && this._rolesFor(entry.studyId, userId).includes('auditor')) return entry.studyId;
     if (entry.expiresAt && Date.now() > entry.expiresAt) throw new Error('This access code has expired');
     if (entry.maxUses != null && entry.uses >= entry.maxUses) throw new Error('This access code has reached its use limit');
     const study = this.studies.get(entry.studyId);
