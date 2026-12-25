@@ -3,7 +3,7 @@
 // aggregates and a per-conversation list, and downloads tidy/long CSV or JSON
 // built from the same projection (src/tools/export).
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Box, Typography, Stack, Divider, Grid } from '../components/ui/layout';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -14,10 +14,8 @@ import { Spinner } from '../components/ui/spinner';
 import {
   ArrowBack as ArrowBackIcon, Download as DownloadIcon, Refresh as RefreshIcon, Close,
 } from '../components/ui/icons';
-import { useBackend } from '../backend/TrailsContext';
-import { useFeature0 } from './Feature0Context';
 import { useNavigate } from '../router';
-import { recordConfigVersion } from '../tools/studies/recordConfigVersion';
+import useStudyData from './useStudyData';
 import { buildStudyExport, recruitmentId, toTidyRows, summarizeRows, isObservation } from '../tools/export';
 
 function download(filename, text, mime) {
@@ -34,80 +32,13 @@ function download(filename, text, mime) {
 
 const slug = (s) => (s || 'study').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-/**
- * Which conversations are an investigator's own preview. The session says so; one
- * recorded before sessions did (or a conversation without a session) is judged by
- * its user, as before.
- */
-export function previewTest(sessions, investigatorIds) {
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  return ({ sessionId, userId }) => {
-    const preview = byId.get(sessionId)?.preview;
-    return typeof preview === 'boolean' ? preview : investigatorIds.has(userId);
-  };
-}
-
 export default function StudyData({ studyId }) {
-  const backend = useBackend();
-  const { user } = useFeature0();
   const navigate = useNavigate();
   const onBack = () => navigate('/');
-  const [study, setStudy] = useState({ id: studyId, title: '' });
-  const [all, setAll] = useState([]);
-  const [allSessions, setAllSessions] = useState([]);
-  const [configVersions, setConfigVersions] = useState([]);
-  // Investigators' own preview runs are kept out of the data unless asked for.
-  const [includePreviews, setIncludePreviews] = useState(false);
-  // Local mode only: conversations saved in this browser before conversations
-  // recorded their study. They can't be attributed, so they're offered separately.
-  const [unlinked, setUnlinked] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
-    try {
-      const loaded = await backend.studies.getStudy(studyId, user.id);
-      if (!loaded) throw new Error('This study was not found, or you do not have access to it.');
-      setStudy(loaded);
-      const store = backend.conversations;
-      // Covers studies last saved before copies of their settings were kept.
-      await recordConfigVersion(backend.studies, loaded, user.id);
-      const [conversationList, sessionList, versions] = await Promise.all([
-        store.listConversations({ studyId }),
-        backend.sessions.listSessionsForStudy(studyId),
-        backend.studies.listConfigVersions(studyId, user.id),
-      ]);
-      setAll(conversationList);
-      setAllSessions(sessionList);
-      setConfigVersions(versions);
-      setUnlinked(backend.kind === 'local' ? await store.listConversations({ studyId: null }) : []);
-    } catch (err) {
-      setError(err.message || 'Could not load conversations for this study.');
-      setAll([]);
-      setAllSessions([]);
-      setConfigVersions([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [backend, studyId, user.id]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const investigatorIds = useMemo(() => new Set([study.ownerId, user.id].filter(Boolean)), [study.ownerId, user.id]);
-  const isPreview = useMemo(() => previewTest(allSessions, investigatorIds), [allSessions, investigatorIds]);
-  const previewCount = useMemo(
-    () => all.filter((c) => isPreview({ sessionId: c.sessionId, userId: c.userID })).length,
-    [all, isPreview],
-  );
-  const conversations = useMemo(
-    () => (includePreviews ? all : all.filter((c) => !isPreview({ sessionId: c.sessionId, userId: c.userID }))),
-    [all, includePreviews, isPreview],
-  );
-  const sessions = useMemo(
-    () => (includePreviews ? allSessions : allSessions.filter((s) => !isPreview({ sessionId: s.id, userId: s.auditorId }))),
-    [allSessions, includePreviews, isPreview],
-  );
+  const {
+    study, conversations, sessions, configVersions, unlinked, loading, error, setError, reload,
+    previewCount, includePreviews, setIncludePreviews,
+  } = useStudyData(studyId);
 
   const rows = useMemo(() => toTidyRows(conversations, sessions), [conversations, sessions]);
   const summary = useMemo(() => summarizeRows(rows), [rows]);
@@ -128,10 +59,11 @@ export default function StudyData({ studyId }) {
   return (
     <Box className="min-h-screen bg-background">
       <Box className="mx-auto max-w-[900px] px-6 py-8">
-        <Stack direction="row" alignItems="center" justifyContent="space-between" className="mb-4">
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" className="mb-4 gap-2">
           <Button variant="ghost" onClick={onBack}><ArrowBackIcon />Back</Button>
-          <Stack direction="row" spacing={1}>
-            <Button variant="ghost" size="sm" onClick={load}><RefreshIcon />Refresh</Button>
+          <Stack direction="row" spacing={1} flexWrap="wrap">
+            <Button variant="outline" size="sm" onClick={() => navigate(`/studies/${studyId}/findings`)}>Findings</Button>
+            <Button variant="ghost" size="sm" onClick={reload}><RefreshIcon />Refresh</Button>
             <Button size="sm" variant="ghost"
               onClick={downloadSettings} disabled={configVersions.length === 0}><DownloadIcon />Settings</Button>
             <Button size="sm" variant="outline"

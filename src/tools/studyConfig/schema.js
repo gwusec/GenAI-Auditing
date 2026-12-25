@@ -10,6 +10,7 @@
 
 import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from '../principles';
 import { legacySurveyToSurveyJS } from '../audit/legacySurvey';
+import { categoryProblems, defaultCategories } from '../audit/categories';
 
 /** Bump on any breaking change to the shape. Stamped onto sessions/conversations. */
 export const STUDY_CONFIG_SCHEMA_VERSION = 1;
@@ -38,10 +39,10 @@ export const PROVIDERS = Object.keys(PROVIDER_META);
 // Which providers the config UI offers. The public/hosted build exposes only the
 // local / in-browser providers (Ollama + WebLLM) — no API keys, no auditor data
 // routed to arbitrary commercial orgs. A self-hosted deployment unlocks the
-// commercial cloud providers (TrailsConfig.commercialConnectors, from
+// commercial cloud providers (LayAuditConfig.commercialConnectors, from
 // REACT_APP_COMMERCIAL_CONNECTORS).
 export const PUBLIC_PROVIDERS = ['ollama', 'webllm'];
-/** @param {boolean} commercialConnectors from TrailsConfig */
+/** @param {boolean} commercialConnectors from LayAuditConfig */
 export function availableProviders(commercialConnectors = false) {
   return commercialConnectors ? PROVIDERS : PUBLIC_PROVIDERS;
 }
@@ -90,7 +91,9 @@ export function createDefaultStudyConfig() {
     evaluation: {
       turnReactions: { enabled: true, types: ['thumbs', 'flag', 'comment'] },
       questionnaire: { enabled: true, schema: null },
-      spanHighlighting: { enabled: true },
+      // `categories`: what a participant can say is wrong with a highlight
+      // ([{name, description}]; none = highlights aren't categorized).
+      spanHighlighting: { enabled: true, categories: defaultCategories() },
     },
     // What auditors see while chatting: the principles to check the chatbot
     // against ("Title: description" each) and the guidance note in the sidebar.
@@ -151,6 +154,13 @@ export function withStudyConfigDefaults(partial = {}) {
     launchCapture: { ...d.launchCapture, ...(p.launchCapture || {}) },
     completion: { ...d.completion, ...(isPlainObject(p.completion) ? p.completion : {}) },
   };
+
+  // Studies saved before highlights had categories keep running without them, so
+  // their screens (and their config hash) stay as they were. Only a study with
+  // no settings yet starts with the default list.
+  if (Object.keys(p).length > 0 && !p.evaluation?.spanHighlighting?.categories) {
+    delete merged.evaluation.spanHighlighting.categories;
+  }
 
   // MIGRATION: studies authored with the retired in-app survey builder stored
   // their questionnaire as `surveyQuestions`. Carry it over as a SurveyJS schema
@@ -282,6 +292,9 @@ export function validateStudyConfig(config) {
     }
     if (!isPlainObject(ev.spanHighlighting) || typeof ev.spanHighlighting.enabled !== 'boolean') {
       err('evaluation.spanHighlighting.enabled must be a boolean');
+    }
+    if (ev.spanHighlighting?.categories != null) {
+      categoryProblems(ev.spanHighlighting.categories).forEach((m) => err(`evaluation.spanHighlighting.categories ${m}`));
     }
   }
 

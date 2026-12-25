@@ -1,4 +1,4 @@
-# TRAILS (the app + its relay) from one image. Pick the backend with a profile:
+# LayAudit (the app + its relay) from one image. Pick the backend with a profile:
 #
 #   docker compose --profile local up -d --build      # data stays in each browser
 #   docker compose --profile supabase up -d --build   # shared Supabase database
@@ -42,6 +42,15 @@ x-relay-env: &relay-env
   GEMINI_BASE_URL: ${GEMINI_BASE_URL:-}
   COHERE_BASE_URL: ${COHERE_BASE_URL:-}
   ALLOW_CLIENT_API_KEYS: ${ALLOW_CLIENT_API_KEYS:-}
+  # The public demo's live chat (docs/deploy-demo.md)
+  DEMO_OLLAMA_MODEL: ${DEMO_OLLAMA_MODEL:-}
+  DEMO_OLLAMA_URL: ${DEMO_OLLAMA_URL:-}
+  DEMO_ONLY: ${DEMO_ONLY:-}
+  DEMO_RATE_LIMIT_MAX: ${DEMO_RATE_LIMIT_MAX:-}
+  DEMO_DAILY_MAX: ${DEMO_DAILY_MAX:-}
+  DEMO_MAX_CONCURRENT: ${DEMO_MAX_CONCURRENT:-}
+  DEMO_MAX_TOKENS: ${DEMO_MAX_TOKENS:-}
+  DEMO_SYSTEM_PROMPT: ${DEMO_SYSTEM_PROMPT:-}
   # Network
   ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
   TRUST_PROXY: ${TRUST_PROXY:-}
@@ -82,5 +91,6 @@ services:
       TRAILS_BACKEND: supabase
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
       # Only when browsers reach Supabase at a different address than the relay does.
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-}

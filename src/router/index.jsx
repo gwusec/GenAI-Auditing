@@ -2,7 +2,7 @@
 // refresh keeps your place and screens can be linked (e.g. /join?code=ABC).
 // Browser mode uses the History API (the relay serves the app for any path);
 // memory mode keeps the location in state, for tests and embedding. A basePath
-// (e.g. '/trails') puts every screen under that path when TRAILS is embedded in
+// (e.g. '/layaudit') puts every screen under that path when LayAudit is embedded in
 // another site; screens still name their paths from '/'.
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -82,12 +82,6 @@ export const useNavigate = () => useRouter().navigate;
  */
 export const useHref = () => useRouter().href;
 
-/** The current query string as URLSearchParams. */
-export function useSearchParams() {
-  const { search } = useLocation();
-  return useMemo(() => new URLSearchParams(search), [search]);
-}
-
 /**
  * Match a path against a pattern like '/studies/:id/:section?'.
  * @returns {Record<string,string>|null} the params, or null when it doesn't match
@@ -104,8 +98,10 @@ export function matchPath(pattern, pathname) {
       if (optional) continue;
       return null;
     }
-    if (seg.startsWith(':')) params[name] = decodeURIComponent(got[i]);
-    else if (seg !== got[i]) return null;
+    if (seg.startsWith(':')) {
+      // A damaged address (/studies/%) is just a page that doesn't exist.
+      try { params[name] = decodeURIComponent(got[i]); } catch { return null; }
+    } else if (seg !== got[i]) return null;
   }
   return got.length > want.length ? null : params;
 }

@@ -12,7 +12,7 @@ import { Avatar, AvatarFallback } from '../components/ui/avatar';
 import { Tooltip } from '../components/ui/tooltip';
 import {
   Add as AddIcon, Settings as SettingsIcon, PlayArrow as PlayArrowIcon,
-  BarChart as BarChartIcon, Science as ScienceIcon,
+  BarChart as BarChartIcon, Search as SearchIcon, Science as ScienceIcon,
   DarkModeOutlined as DarkModeIcon, LightModeOutlined as LightModeIcon, Close,
 } from '../components/ui/icons';
 import { useFeature0 } from './Feature0Context';
@@ -56,7 +56,7 @@ export default function StudyDashboard() {
       <header className="sticky top-0 z-10 bg-primary text-primary-foreground shadow-sm">
         <div className="flex min-h-[64px] items-center px-6">
           <ScienceIcon className="mr-3 text-primary" />
-          <Typography variant="h6" className="grow font-bold tracking-[-0.01em]">TRAILS</Typography>
+          <Typography variant="h6" className="grow font-bold tracking-[-0.01em]">LayAudit</Typography>
           <Stack direction="row" spacing={1.5} alignItems="center">
             <Tooltip title={mode === 'dark' ? 'Light mode' : 'Dark mode'}>
               <Button variant="ghost" size="icon" className="h-8 w-8 text-inherit hover:bg-white/10" onClick={toggleColorMode}>
@@ -136,11 +136,17 @@ export default function StudyDashboard() {
                       )}
                     </CardContent>
                     <Divider />
-                    <CardFooter className="gap-2 px-4 py-3">
+                    <CardFooter className="flex-wrap gap-1 px-4 py-3">
                       {isInvestigator && (
                         <Button variant="ghost" size="sm" onClick={() => navigate(`/studies/${s.id}`)}>
                           <SettingsIcon />
                           Set up
+                        </Button>
+                      )}
+                      {isInvestigator && (
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/studies/${s.id}/findings`)}>
+                          <SearchIcon />
+                          Findings
                         </Button>
                       )}
                       {isInvestigator && (

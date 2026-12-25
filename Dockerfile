@@ -1,4 +1,4 @@
-# TRAILS: one image for every deployment.
+# LayAudit: one image for every deployment.
 #
 # The browser app is built once, with no deployment settings in it. The relay
 # (server/) serves it and, when a browser opens it, says which backend to use

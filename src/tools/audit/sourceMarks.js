@@ -45,7 +45,8 @@ export const HIGHLIGHT_COLORS = 6;
 /**
  * Highlights as in-bounds ranges of the source, in the order given (later ones
  * are drawn on top). Each keeps an id (default: its position) and a colour
- * index (default: its position, cycling through HIGHLIGHT_COLORS).
+ * index (default: its position, cycling through HIGHLIGHT_COLORS). `heat` (1-5)
+ * and `selected` are passed on for the findings page.
  */
 function normalizeRanges(highlights, length) {
   const out = [];
@@ -56,6 +57,8 @@ function normalizeRanges(highlights, length) {
       start: h.start,
       end: h.end,
       color: isInt(h.color) ? ((h.color % HIGHLIGHT_COLORS) + HIGHLIGHT_COLORS) % HIGHLIGHT_COLORS : i % HIGHLIGHT_COLORS,
+      heat: h.heat,
+      selected: h.selected,
     });
   });
   return out;
@@ -77,7 +80,8 @@ function hasOffsets(node) {
  *
  * A mark's attributes: data-hl (ids of every highlight covering it, oldest
  * first), data-c (colour of the newest one), data-c2 (colour of the one under
- * it, where two or more overlap) and data-depth (how many overlap).
+ * it, where two or more overlap), data-depth (how many overlap), and data-heat
+ * and data-selected where a range asks for them.
  */
 export function rehypeSourceMarks({ source, highlights = [], annotate = false, nonce = '' } = {}) {
   return (tree) => {
@@ -92,6 +96,8 @@ export function rehypeSourceMarks({ source, highlights = [], annotate = false, n
       const top = list[list.length - 1];
       const props = { dataHl: keyOf(list), dataC: top.color, dataDepth: list.length };
       if (list.length > 1) props.dataC2 = list[list.length - 2].color;
+      if (top.heat) props.dataHeat = top.heat;
+      if (list.some((r) => r.selected)) props.dataSelected = 'true';
       if (nonce) props.dataK = nonce;
       if (annotate) props.dataS = s;
       return props;

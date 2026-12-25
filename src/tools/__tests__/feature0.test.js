@@ -11,29 +11,29 @@ describe('MockAuthProvider', () => {
   beforeEach(() => { auth = new MockAuthProvider({ persist: false }); });
 
   test('sign up creates a permanent account and sets it current', async () => {
-    const u = await auth.signUp({ email: 'pi@example.com', password: 'pw', displayName: 'PI' });
+    const u = await auth.signUp({ email: 'pi@example.com', password: 'long enough', displayName: 'PI' });
     expect(u.isAnonymous).toBe(false);
     expect(u.email).toBe('pi@example.com');
     expect(auth.getCurrentUser().id).toBe(u.id);
   });
 
   test('duplicate email is rejected', async () => {
-    await auth.signUp({ email: 'a@b.com', password: 'pw' });
-    await expect(auth.signUp({ email: 'a@b.com', password: 'pw2' })).rejects.toThrow(/already exists/);
+    await auth.signUp({ email: 'a@b.com', password: 'long enough' });
+    await expect(auth.signUp({ email: 'a@b.com', password: 'other password' })).rejects.toThrow(/already exists/);
   });
 
   test('sign in validates credentials', async () => {
-    await auth.signUp({ email: 'a@b.com', password: 'pw' });
+    await auth.signUp({ email: 'a@b.com', password: 'long enough' });
     await auth.signOut();
     await expect(auth.signIn({ email: 'a@b.com', password: 'wrong' })).rejects.toThrow(/Invalid/);
-    const u = await auth.signIn({ email: 'a@b.com', password: 'pw' });
+    const u = await auth.signIn({ email: 'a@b.com', password: 'long enough' });
     expect(u.email).toBe('a@b.com');
   });
 
   test('anonymous sign-in, then upgrade preserves the same id', async () => {
     const anon = await auth.signInAnonymously();
     expect(anon.isAnonymous).toBe(true);
-    const upgraded = await auth.linkEmail({ email: 'late@b.com', password: 'pw', displayName: 'Late' });
+    const upgraded = await auth.linkEmail({ email: 'late@b.com', password: 'long enough', displayName: 'Late' });
     expect(upgraded.id).toBe(anon.id);        // identity preserved -> data stays attached
     expect(upgraded.isAnonymous).toBe(false);
     expect(upgraded.email).toBe('late@b.com');
@@ -42,7 +42,7 @@ describe('MockAuthProvider', () => {
   test('onAuthChange fires on sign in/out', async () => {
     const seen = [];
     const off = auth.onAuthChange((u) => seen.push(u ? u.id : null));
-    const u = await auth.signUp({ email: 'x@y.com', password: 'pw' });
+    const u = await auth.signUp({ email: 'x@y.com', password: 'long enough' });
     await auth.signOut();
     off();
     expect(seen).toEqual([u.id, null]);
@@ -130,5 +130,31 @@ describe('factories default to mock', () => {
   test('auth + studies factories return mock implementations', () => {
     expect(createAuthProvider('mock')).toBeInstanceOf(MockAuthProvider);
     expect(createStudyService('mock')).toBeInstanceOf(MockStudyService);
+  });
+});
+
+describe('local passwords', () => {
+  const KEY = 'trails_mock_auth';
+  beforeEach(() => localStorage.clear());
+
+  test('are stored as salted hashes, and must be long enough', async () => {
+    const auth = new MockAuthProvider({ persist: true });
+    await expect(auth.signUp({ email: 'a@b.com', password: 'short' })).rejects.toThrow(/at least 8/);
+    await auth.signUp({ email: 'a@b.com', password: 'long enough' });
+    await auth.signUp({ email: 'c@d.com', password: 'long enough' });
+    const saved = localStorage.getItem(KEY);
+    expect(saved).not.toContain('long enough');
+    const [a, b] = JSON.parse(saved).users;
+    expect(a.passwordHash).not.toBe(b.passwordHash);
+    await expect(new MockAuthProvider({ persist: true }).signIn({ email: 'a@b.com', password: 'long enough' })).resolves.toMatchObject({ email: 'a@b.com' });
+  });
+
+  test('an account from an older version still signs in, and its password is hashed', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ users: [{ id: 'u1', email: 'old@b.com', password: 'pw', isAnonymous: false }], currentId: null }));
+    const auth = new MockAuthProvider({ persist: true });
+    await vi.waitFor(() => expect(JSON.parse(localStorage.getItem(KEY)).users[0].passwordHash).toBeTruthy());
+    expect(JSON.parse(localStorage.getItem(KEY)).users[0].password).toBeUndefined();
+    await expect(auth.signIn({ email: 'old@b.com', password: 'wrong' })).rejects.toThrow(/Invalid/);
+    await expect(auth.signIn({ email: 'old@b.com', password: 'pw' })).resolves.toMatchObject({ id: 'u1' });
   });
 });

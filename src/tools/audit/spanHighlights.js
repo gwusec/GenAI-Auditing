@@ -9,7 +9,8 @@
 // Pure module: no React, no DOM. Highlight shape:
 //   { id, messageId, startOffset, endOffset, quotedText, displayText,
 //     explanation, label, color }
-// `explanation` is the auditor's optional comment; `displayText` is the text
+// `explanation` is the auditor's optional comment; `label` the problem category
+// they chose, if any (see categories); `displayText` is the text
 // as it looked on screen (no Markdown symbols); `id` and `color` keep a
 // highlight's identity and colour stable while it is listed and drawn.
 // Highlights may overlap.

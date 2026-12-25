@@ -1,4 +1,4 @@
-// TRAILS-Chatbot/src/tools/models.js
+// src/tools/models.js
 
 import * as uuid from 'uuid';
 

@@ -7,7 +7,7 @@ last step before the first release.
 
 - [ ] The right to release is confirmed (university and contributors), and the copyright line
       at the end of `LICENSE` names the right owner.
-- [x] The package name is final: `trails-audit`, published from Monica Kodwani's npm account.
+- [x] The package name is final: `layaudit`, published from Monica Kodwani's npm account.
 - [ ] The version is set in `package.json`, and `CHANGELOG.md` has a dated section for it.
 - [ ] A second maintainer is added to the package once it exists, and both accounts have
       two-factor sign-in.

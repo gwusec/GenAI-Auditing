@@ -1,6 +1,6 @@
-# TRAILS — Chatbot Auditing Platform
+# LayAudit — Chatbot Auditing Platform
 
-TRAILS is a research tool for running structured **bias/harm audits of chatbots**. An
+LayAudit is a research tool for running structured **bias/harm audits of chatbots**. An
 investigator configures a study (model, framing prompt, questionnaire, consent), shares
 a join code, and auditors chat with the configured model and mark problematic responses.
 The collected conversations, reactions, highlights, and questionnaire answers are the
@@ -9,6 +9,11 @@ research data.
 The app is a **Vite + React** single-page frontend served together with a small
 **Node/Express relay** (`server/`) that talks to the language models. Provider API keys
 live only in the relay environment — never in the browser or the study config.
+
+LayAudit was called TRAILS until December 2026. Some names still say so on purpose, because
+changing them would break running deployments or lose saved data: the `TRAILS_*` settings,
+`/trails-config.json`, the Docker image and service names, and the keys and demo database in
+people's browsers.
 
 > Project plan & status: [`PLAN.md`](PLAN.md) · phases to V1: [`ROADMAP.md`](ROADMAP.md)
 
@@ -29,6 +34,8 @@ Pick the backend with the profile:
 | `local` | In each browser (IndexedDB), until exported. One machine, e.g. a lab computer where the investigator and auditors share a browser. | [`docs/deploy-local.md`](docs/deploy-local.md) |
 | `supabase` | A shared Supabase (Postgres) database, with per-study isolation. Studies with many participants on their own devices. | [`docs/deploy-supabase.md`](docs/deploy-supabase.md) |
 
+To run the public demo's live chat on your own Ollama model, see [`docs/deploy-demo.md`](docs/deploy-demo.md).
+
 Models: by default the relay may call Ollama on the same machine. Studies can also use
 WebLLM (runs in the auditor's browser), other Ollama or vLLM servers you list, or a cloud
 provider (OpenAI, Anthropic, Gemini) whose key you set in `.env`.
@@ -46,7 +53,8 @@ npm run dev         # the app on http://localhost:3000; forwards /api and /chat 
 | `npm test` | Unit and integration tests (Vitest): app, relay, and the Supabase migrations (in PGlite) |
 | `npm run lint` | ESLint |
 | `npm run build` | The app, into `build/` (what the relay and the Docker image serve) |
-| `npm run build:lib` | The npm package, into `dist/` (see [Embed](#embed-trails-in-a-react-app)) |
+| `npm run build:demo` | The demo's guided example as a static page, into `build-demo/`. Host it anywhere; it needs no server. `REACT_APP_LIVE_DEMO_URL` sets where its optional live chat links to; empty leaves the live chat out |
+| `npm run build:lib` | The npm package, into `dist/` (see [Embed](#embed-layaudit-in-a-react-app)) |
 
 A development build has no relay in front of it to hand out settings, so it reads
 `REACT_APP_BACKEND`, `REACT_APP_SUPABASE_URL` and `REACT_APP_SUPABASE_ANON_KEY` from `.env`
@@ -65,22 +73,22 @@ Settings live in three places, each with one job:
 Studies refer to a model server by picking from the relay's list; the browser never sends a
 provider address or key.
 
-## Embed TRAILS in a React app
+## Embed LayAudit in a React app
 
 The package exports the whole platform as one component. It isn't on npm yet; build it with
 `npm pack` (which runs `build:lib`) and install the tarball:
 
 ```bash
-npm install react@19 react-dom@19 ./trails-audit-1.0.2.tgz
+npm install react@19 react-dom@19 ./layaudit-1.0.2.tgz
 ```
 
 ```jsx
-import { TrailsApp } from 'trails-audit';
-import 'trails-audit/style.css';
+import { LayAuditApp } from 'layaudit';
+import 'layaudit/style.css';
 
-<TrailsApp
-  config={{ backend: 'local', relayUrl: 'https://trails-relay.example.org' }}
-  basePath="/trails"
+<LayAuditApp
+  config={{ backend: 'local', relayUrl: 'https://layaudit-relay.example.org' }}
+  basePath="/layaudit"
 />
 ```
 
@@ -88,28 +96,31 @@ import 'trails-audit/style.css';
 |---|---|---|
 | `config` | `{ backend: 'local' }` | `backend` (`'local'` or `'supabase'`), `supabase: { url, anonKey }`, `relayUrl` (default: the page's origin), `commercialConnectors` |
 | `routing` | `'browser'` | `'browser'` keeps the screen in the URL; `'memory'` leaves the URL alone |
-| `basePath` | `''` | With browser routing, the path TRAILS lives under. Your server must send your page for every path below it. |
+| `basePath` | `''` | With browser routing, the path LayAudit lives under. Your server must send your page for every path below it. |
 | `initialPath` | `'/'` | With memory routing, the first screen (e.g. `'/join?code=ABC'`) |
 | `onSessionComplete` | | Called when an auditor finishes a study's conversations |
 
-Types are included (`types/trails.d.ts`). Things to know:
+Types are included (`types/layaudit.d.ts`). Things to know:
 
 - **A relay is still needed** for chat. Run one (Docker, above) and add your site to its
   `ALLOWED_ORIGINS`. With `backend: 'supabase'`, give the relay the same Supabase project.
 - **The stylesheet is global.** It includes Tailwind's base reset (preflight), which applies
   to the whole page, and the light/dark toggle sets a `dark` class on `<html>`.
-- **Fonts aren't bundled.** TRAILS asks for Inter and falls back to the system font; add
+- **Fonts aren't bundled.** LayAudit asks for Inter and falls back to the system font; add
   `@fontsource/inter` if you want it.
-- `createTrailsConfig(settings)` checks settings the way `TrailsApp` does; invalid settings
-  render a "TRAILS isn't configured correctly" page instead of the app.
+- `createLayAuditConfig(settings)` checks settings the way `LayAuditApp` does; invalid settings
+  render a "LayAudit isn't configured correctly" page instead of the app.
 
 ## How it works
 
 **Investigator → study → auditor.** An investigator signs in, creates a study in the study
 editor (`src/feature0/editor/`), opens it and shares an access code or link. Auditors join
 with the code, pass the consent gate, chat with the configured model, and audit the
-responses: highlights, reactions, and the study's questionnaire. Their sessions resume after
-a reload. The investigator downloads the data (CSV or JSON) from the study's data page.
+responses: highlights (each with an optional problem category and comment), reactions, and
+the study's questionnaire. Their sessions resume after
+a reload. The study's findings page shows which problems people marked, where they
+agree on a shared opening message, and each marked conversation. The investigator downloads
+the data (CSV or JSON) from the study's data page.
 
 **Relay.** The frontend never calls a provider directly. It POSTs to the relay (`server/`),
 which resolves the provider key from its own environment, applies the study's system prompt
@@ -125,7 +136,7 @@ A conversation moves `chat → audit → complete` and is locked once complete.
 ```mermaid
 sequenceDiagram
     participant User as Auditor
-    participant app as TRAILS frontend
+    participant app as LayAudit frontend
     participant relay as Relay (server/)
     participant model as Model (Ollama / cloud)
     participant store as Store (IndexedDB or Supabase)
@@ -167,11 +178,11 @@ sequenceDiagram
 ## Repository layout
 
 ```
-src/TrailsApp.jsx     The whole app as one component (used by src/index.js and the package)
+src/LayAuditApp.jsx   The whole app as one component (used by src/index.js and the package)
 src/feature0/         Gate, investigator dashboard, study editor, data page, auditor join
 src/AuditSession.jsx  One auditor's session: chat → audit → complete
 src/components/       Chat, transcript, audit flow, questionnaire, UI primitives
-src/config/           Deployment settings (TrailsConfig) and the start-up fetch
+src/config/           Deployment settings (LayAuditConfig) and the start-up fetch
 src/backend/          The local or Supabase backend, chosen once
 src/tools/            Conversation model and handler, stores, study config, exports, timers
 server/               The relay (Express)
