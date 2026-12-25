@@ -716,6 +716,9 @@ the mapping is at the end.
   old chat. Each visit now starts fresh (`startDemoVisit` in `Feature0Shell.jsx` clears the
   `trailsDemo` database and the demo's timer); a refresh in the same tab keeps the
   conversation, and "Exit demo" ends the visit.
+  Since 2026-12-25 `/demo` opens on a guided example (`src/demo/`): one prepared conversation,
+  highlights, two questions and the exported data, with no model or download. The live chat moved
+  to `/demo/live` as an optional second step, on computers that can run it.
   Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types

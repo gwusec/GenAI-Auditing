@@ -51,8 +51,11 @@ const formatTimeRemaining = (ms) => {
  * @param {string|null} props.userId the auditor (or previewing investigator)
  * @param {object|null} [props.completion] the completion code / link, when it arrives after the config
  * @param {Function} [props.onSessionComplete] called once when all conversations are done
+ * @param {(conversations: object[]) => React.ReactNode} [props.renderFinished] shown at the end
+ *   instead of the "you've finished" card (the demo's results)
+ * @param {boolean} [props.autoTutorial] open the chat tutorial on a first visit (default true)
  */
-function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null, completion = null }) {
+function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null, completion = null, renderFinished = null, autoTutorial = true }) {
     const studyId = scopeProp.studyId ?? config?.studyId ?? null;
     const sessionId = scopeProp.sessionId ?? null;
     const scope = useMemo(() => ({ studyId, sessionId, userId: userId ?? null }), [studyId, sessionId, userId]);
@@ -399,6 +402,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
                             isActive={!isViewOnly && activeConversation.state === STATE.CHAT}
                             setLoading={setIsLoading}
                             principles={principles}
+                            autoTutorial={autoTutorial}
                             onTutorialComplete={handleTutorialClosed}
                             onTutorialStart={handleTutorialOpened}
                             onTutorialEnd={handleTutorialClosed}
@@ -428,6 +432,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
                                 completion: completion ?? config?.completion ?? null,
                                 completionPending: !completion && Boolean(config?.completionPending),
                                 onSessionComplete,
+                                renderFinished,
                             }} />
                     )}
                 </div>

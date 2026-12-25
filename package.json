@@ -64,6 +64,7 @@
     "start": "vite",
     "relay": "node server/dev.js",
     "build": "vite build",
+    "build:demo": "vite build --config vite.demo.config.js",
     "build:lib": "vite build --config vite.lib.config.js",
     "prepack": "npm run build:lib",
     "preview": "vite preview",

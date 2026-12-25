@@ -28,7 +28,7 @@ export function shuffled(items) {
 
 // `principles` comes from the study config (config.guidance.principles): each
 // entry is "Title: description". They are shown in a random order per session.
-const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd, principles = [] }) => {
+const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd, principles = [], autoTutorial = true }) => {
     const { handler: conversationHandler, scope } = useSession();
     const principlesInRandomOrder = useMemo(
         () => shuffled(principles),
@@ -53,7 +53,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
 
         // Check for tutorial
         const chatTutorialShown = localStorage.getItem("chatTutorialShown");
-        if (!chatTutorialShown) {
+        if (autoTutorial && !chatTutorialShown) {
             setShowTutorial(true);
         } else {
             setShowTutorial(false);
@@ -74,7 +74,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
             conversationHandler.unregisterOnVisibleChatUpdated(updateMessages);
             conversationHandler.unregisterOnReplyFailureUpdated(setReplyFailure);
         };
-    }, [conversationHandler, conversation, onTutorialComplete, tutorialCompleted]);
+    }, [conversationHandler, conversation, onTutorialComplete, tutorialCompleted, autoTutorial]);
 
 
     useEffect(() => {

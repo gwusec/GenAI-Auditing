@@ -276,7 +276,7 @@ accessible.
 - **[Done]** **Code cleanup & organization** `[9]`. The architecture cleanup (C0–C6).
 - **[Partly]** **Comment every source file** `[10]` for the open-source release. 90 of 120 source files start with a header comment.
 - **[Done]** **Relay supertest coverage** for the new Ollama endpoints (deferred in `PLAN §4.2`). `server/__tests__/relaySecurity.test.js` covers `/api/models` and `/api/ollama/pull`.
-- **[Done]** **Hosted-demo guardrails** `[DEP-3]`: throwaway data + guardrails for a public demo instance. The demo keeps its data in the visitor's browser, uses an in-browser model, and starts fresh each visit.
+- **[Done]** **Hosted-demo guardrails** `[DEP-3]`: throwaway data + guardrails for a public demo instance. The demo keeps its data in the visitor's browser, opens on a guided example that needs no model, offers a live chat with an in-browser model as an optional step, and starts fresh each visit.
 
 **Exit criteria**
 - Publishable npm component with docs; installs and runs in a clean project.

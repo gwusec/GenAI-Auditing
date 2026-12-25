@@ -1,7 +1,7 @@
 // CompletePage — what an auditor sees after finishing a conversation's audit:
 // the completed conversation, plus either a button for the study's next
 // conversation or, once they're done, the study's completion code / return
-// link. Shown inline (never a blocking dialog), so Exit stays reachable.
+// link (the demo shows its own ending instead: renderFinished). Shown inline (never a blocking dialog), so Exit stays reachable.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -70,6 +70,7 @@ function CompletePage({
     completion = null,
     completionPending = false,
     onSessionComplete = null,
+    renderFinished = null,
 }) {
     const outcome = useMemo(() => sessionOutcome({
         conversations,
@@ -101,7 +102,8 @@ function CompletePage({
                     <Button onClick={startNextConversation}>Start conversation {outcome.completed + 1}</Button>
                 </Card>
             )}
-            {!isViewOnly && outcome.kind === 'finished' && <FinishedCard outcome={outcome} completion={completion} completionPending={completionPending} />}
+            {!isViewOnly && outcome.kind === 'finished' && renderFinished && renderFinished(conversations)}
+            {!isViewOnly && outcome.kind === 'finished' && !renderFinished && <FinishedCard outcome={outcome} completion={completion} completionPending={completionPending} />}
             <ConversationHistory conversation={activeConversation} />
         </div>
     );
