@@ -8,9 +8,12 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Alert } from '../components/ui/alert';
 import { Card } from '../components/ui/card';
 import { useFeature0 } from './Feature0Context';
+import { useBackend } from '../backend/TrailsContext';
+import { MIN_PASSWORD_LENGTH } from '../tools/auth';
 
 export default function InvestigatorAuth() {
   const { signIn, signUp } = useFeature0();
+  const { kind } = useBackend();
   const [mode, setMode] = useState('signin'); // 'signin' | 'signup'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -54,7 +57,16 @@ export default function InvestigatorAuth() {
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="inv-password">Password</Label>
-          <Input id="inv-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Input id="inv-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
+            minLength={mode === 'signup' ? MIN_PASSWORD_LENGTH : undefined}
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+          />
+          {mode === 'signup' && (
+            <p className="text-xs text-muted-foreground">
+              At least {MIN_PASSWORD_LENGTH} characters.
+              {kind === 'local' && ' Accounts and study data stay in this browser, where other people who use it could open them.'}
+            </p>
+          )}
         </div>
         <Button type="submit" disabled={busy}>
           {mode === 'signin' ? 'Sign in' : 'Create account'}

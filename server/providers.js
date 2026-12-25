@@ -117,18 +117,58 @@ function headersFor(target) {
   return h;
 }
 
+// Models differ in which settings they accept: newer OpenAI models want
+// max_completion_tokens, and some OpenAI and Claude models refuse temperature,
+// top_p, or both together. When a provider refuses one, it is left out and the
+// request sent again; what each model refused is remembered until a restart.
+const refusedSettings = new Map(); // "provider model" -> { omit: Set, tokenField }
+const settingsKey = (target) => `${target.provider || target.kind} ${target.baseUrl || target.url} ${target.model}`;
+
+function settingsFor(target) {
+  return refusedSettings.get(settingsKey(target))
+    || { omit: new Set(), tokenField: target.provider === 'openai' ? 'max_completion_tokens' : 'max_tokens' };
+}
+
+/** The study settings this model is known to refuse, e.g. ['temperature']. */
+const omittedSettings = (target) => [...settingsFor(target).omit];
+
+/** Learn from a provider's 400 answer. Returns true when the request is worth sending again. */
+function adjustSettings(target, body, message) {
+  if (target.kind === 'ollama' && 'think' in body && /think/i.test(message)) {
+    refusedSettings.set(settingsKey(target), { omit: new Set(['think']) });
+    return true;
+  }
+  if (target.kind !== 'api' || !['openai', 'anthropic'].includes(target.format)) return false;
+  const current = settingsFor(target);
+  const next = { omit: new Set(current.omit), tokenField: current.tokenField };
+  if (/top_p/.test(message) && 'top_p' in body) next.omit.add('top_p');
+  else if (/temperature|sampling/i.test(message) && 'temperature' in body) next.omit.add('temperature').add('top_p');
+  else if (target.format === 'openai' && /max_tokens|max_completion_tokens/.test(message)) {
+    next.tokenField = current.tokenField === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens';
+  } else return false;
+  refusedSettings.set(settingsKey(target), next);
+  return true;
+}
+
 /** `messages` must start with the (single) system message; see relayHelpers.ensureSystemMessage. */
 function buildChatRequest(target, messages, decoding, { stream }) {
   const systemText = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const turns = messages.filter((m) => m.role !== 'system');
   const headers = headersFor(target);
   const topP = decoding.topP;
+  const { omit, tokenField } = settingsFor(target);
+  const sampling = {
+    ...(omit.has('temperature') ? {} : { temperature: decoding.temperature }),
+    ...(topP === undefined || omit.has('top_p') ? {} : { top_p: topP }),
+  };
 
   if (target.kind === 'ollama') {
     return {
       url: `${target.url}/api/chat`, headers,
       body: {
         model: target.model, messages, stream,
+        // Some models write a long hidden "thinking" part first unless told not to.
+        ...(target.noThinking && !omit.has('think') ? { think: false } : {}),
         options: { temperature: decoding.temperature, num_predict: decoding.maxTokens, ...(topP !== undefined ? { top_p: topP } : {}) },
       },
     };
@@ -139,8 +179,7 @@ function buildChatRequest(target, messages, decoding, { stream }) {
       return {
         url: `${target.baseUrl}/chat/completions`, headers,
         body: {
-          model: target.model, messages, temperature: decoding.temperature, max_tokens: decoding.maxTokens,
-          ...(topP !== undefined ? { top_p: topP } : {}), ...(stream ? { stream: true } : {}),
+          model: target.model, messages, ...sampling, [tokenField]: decoding.maxTokens, ...(stream ? { stream: true } : {}),
         },
       };
     case 'anthropic':
@@ -148,7 +187,7 @@ function buildChatRequest(target, messages, decoding, { stream }) {
         url: `${target.baseUrl}/messages`, headers,
         body: {
           model: target.model, messages: turns, ...(systemText ? { system: systemText } : {}),
-          max_tokens: decoding.maxTokens, temperature: decoding.temperature, ...(topP !== undefined ? { top_p: topP } : {}),
+          max_tokens: decoding.maxTokens, ...sampling,
         },
       };
     case 'cohere': {
@@ -200,9 +239,37 @@ function canStream(target) {
   return target.kind === 'ollama' || target.format === 'openai';
 }
 
+/** The provider's own explanation of an error ('' if it gave none). */
+async function providerMessage(err) {
+  let data = err && err.response && err.response.data;
+  if (data && typeof data.on === 'function') { // a streamed request's error body
+    let text = '';
+    try {
+      for await (const chunk of data) { text += chunk; if (text.length > 20000) break; }
+      data = JSON.parse(text);
+    } catch (_) { data = text; }
+  }
+  const message = data && (data.error?.message || data.error || data.message || data);
+  return typeof message === 'string' ? message : '';
+}
+
+/** POST a chat request, leaving out settings the model turns out not to accept. */
+async function postChat(target, messages, decoding, { stream, ...options }) {
+  for (let attempt = 0; ; attempt += 1) {
+    const req = buildChatRequest(target, messages, decoding, { stream });
+    try {
+      return await http.post(req.url, req.body, { headers: req.headers, ...options });
+    } catch (err) {
+      if (!err.response || err.response.status !== 400) throw err;
+      err.providerMessage = await providerMessage(err);
+      if (attempt >= 3 || !adjustSettings(target, req.body, err.providerMessage)) throw err;
+      console.warn(`[relay] ${target.provider || target.kind} ${target.model} refused a setting; trying again without it: ${shown(err.providerMessage)}`);
+    }
+  }
+}
+
 async function chatOnce(target, messages, decoding, { signal, timeoutMs }) {
-  const req = buildChatRequest(target, messages, decoding, { stream: false });
-  const res = await http.post(req.url, req.body, { headers: req.headers, signal, timeout: timeoutMs });
+  const res = await postChat(target, messages, decoding, { stream: false, signal, timeout: timeoutMs });
   return readReply(target, res.data);
 }
 
@@ -270,8 +337,7 @@ function parseOpenAiLine(line) {
 
 /** Streams a reply: calls onStart once the upstream accepted the request, then onDelta per token. */
 async function chatStream(target, messages, decoding, { signal, timeoutMs, onStart, onDelta }) {
-  const req = buildChatRequest(target, messages, decoding, { stream: true });
-  const res = await http.post(req.url, req.body, { headers: req.headers, signal, timeout: timeoutMs, responseType: 'stream' });
+  const res = await postChat(target, messages, decoding, { stream: true, signal, timeout: timeoutMs, responseType: 'stream' });
   onStart();
   await pumpLines(res.data, target.kind === 'ollama' ? parseOllamaLine : parseOpenAiLine, { signal, onDelta });
 }
@@ -300,6 +366,7 @@ module.exports = {
   checkModelId,
   canStream,
   chatOnce,
+  omittedSettings,
   chatStream,
   pumpLines,
   listOllamaModels,

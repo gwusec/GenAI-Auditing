@@ -2,7 +2,7 @@
 // via dynamic import only inside catalog/load functions, so importing this module
 // (and these helpers) does NOT pull in WebGPU/WASM — safe to unit-test in jsdom.
 
-import { describe, test, expect, afterEach } from 'vitest';
+import { describe, test, expect, afterEach, vi } from 'vitest';
 import { describeModelId, hasWebGPUApi, checkWebGPU } from '../webllm/webllmEngine';
 
 describe('describeModelId', () => {
@@ -50,6 +50,18 @@ describe('WebGPU detection', () => {
     expect(r.ok).toBe(true);
   });
 
+  test('a half-precision model needs a graphics card that supports it', async () => {
+    const withFeatures = (...features) => Object.defineProperty(global.navigator, 'gpu', {
+      configurable: true,
+      value: { requestAdapter: async () => ({ features: new Set(features) }) },
+    });
+    withFeatures();
+    expect((await checkWebGPU('Llama-3.2-1B-Instruct-q4f16_1-MLC')).ok).toBe(false);
+    expect((await checkWebGPU('Llama-3.2-1B-Instruct-q4f32_1-MLC')).ok).toBe(true);
+    withFeatures('shader-f16');
+    expect((await checkWebGPU('Llama-3.2-1B-Instruct-q4f16_1-MLC')).ok).toBe(true);
+  });
+
   test('fails closed when an adapter cannot be acquired', async () => {
     Object.defineProperty(global.navigator, 'gpu', {
       configurable: true,
@@ -58,5 +70,34 @@ describe('WebGPU detection', () => {
     const r = await checkWebGPU();
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/adapter/i);
+  });
+});
+
+describe('loading a model', () => {
+  test('stopping a load rejects it, and the next try starts a new one', async () => {
+    const loads = [];
+    vi.doMock('@mlc-ai/web-llm', () => ({
+      MLCEngine: class {
+        // Like WebLLM: unloading during a load ends that load without an error.
+        reload() { return new Promise((resolve) => { this.finish = resolve; loads.push(this); }); }
+
+        async unload() { this.finish(); }
+      },
+    }));
+    vi.resetModules();
+    const engine = await import('../webllm/webllmEngine');
+    const started = (n) => vi.waitFor(() => expect(loads).toHaveLength(n));
+
+    const first = engine.ensureModel('m');
+    await started(1);
+    await Promise.all([expect(first).rejects.toThrow(/stopped/), engine.cancelLoad()]);
+    expect(engine.isModelReady('m')).toBe(false);
+
+    const second = engine.ensureModel('m');
+    await started(2);
+    loads[1].finish();
+    expect(await second).toBe(loads[1]);
+    expect(engine.isModelReady('m')).toBe(true);
+    vi.doUnmock('@mlc-ai/web-llm');
   });
 });

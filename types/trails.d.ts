@@ -16,6 +16,10 @@ export interface TrailsSettings {
   relayUrl?: string;
   /** Offer OpenAI / Anthropic / Gemini / vLLM in the study editor. Default: false. */
   commercialConnectors?: boolean;
+  /** The relay's DEMO_OLLAMA_MODEL, when it answers the demo's live chat. */
+  demoModel?: string;
+  /** Offer only the demo: no studies and no accounts. Default: false. */
+  demoOnly?: boolean;
 }
 
 /** Settings after checking: what the app runs with. */
@@ -24,6 +28,8 @@ export interface TrailsConfig {
   readonly supabase: { readonly url: string; readonly anonKey: string } | null;
   readonly relayUrl: string;
   readonly commercialConnectors: boolean;
+  readonly demoModel: string | null;
+  readonly demoOnly: boolean;
   /** Settings that can't work; TrailsApp shows them instead of starting. */
   readonly problems: readonly string[];
   readonly warnings: readonly string[];

@@ -88,6 +88,12 @@ function checkRelayConfig(llmRelay) {
   }
 }
 
+// The demo's own endpoint takes only the messages; the relay decides the rest.
+function chatRequest(llmRelay, body) {
+  if (llmRelay.backend === 'demo') return ['/api/demo/chat', { method: 'POST', body: { messages: body.messages, stream: body.stream } }];
+  return ['/chat', { method: 'POST', body: { ...body, relay: llmRelay } }];
+}
+
 /**
  * @param {{relayClient: import('./relayClient').RelayClient}} options
  */
@@ -99,13 +105,13 @@ export function createApiClient({ relayClient }) {
      * One-shot request. Returns {status:'success', data} or, for a 400 from the
      * relay, {status:'error400', data:null, error} with the relay's reason.
      * @param {object[]} contextMessages Message objects ({author, content})
-     * @param {{llmRelay: object, pid?: string}} options
+     * @param {{llmRelay: object, pid?: string, studyId?: string|null}} options
      */
-    async sendChatMessage(contextMessages, { llmRelay, pid } = {}) {
+    async sendChatMessage(contextMessages, { llmRelay, pid, studyId } = {}) {
       checkRelayConfig(llmRelay);
       const messages = toLlmMessages(contextMessages);
       if (llmRelay.backend === 'webllm') return runWebLLM(messages, llmRelay, {});
-      const res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, relay: llmRelay } });
+      const res = await relayClient.fetch(...chatRequest(llmRelay, { messages, pid, studyId }));
       let data = null;
       try { data = await res.json(); } catch (_) { /* ignore */ }
       if (res.ok) return { status: 'success', data };
@@ -121,9 +127,9 @@ export function createApiClient({ relayClient }) {
      * When `signal` aborts, the request is cancelled and the result is
      * {status: 'aborted', partial} with the text received so far.
      * @param {object[]} contextMessages
-     * @param {{llmRelay: object, pid?: string, onToken?: Function, onStatus?: Function, signal?: AbortSignal}} options
+     * @param {{llmRelay: object, pid?: string, studyId?: string|null, onToken?: Function, onStatus?: Function, signal?: AbortSignal}} options
      */
-    async sendChatMessageStream(contextMessages, { llmRelay, pid, onToken, onStatus, signal } = {}) {
+    async sendChatMessageStream(contextMessages, { llmRelay, pid, studyId, onToken, onStatus, signal } = {}) {
       checkRelayConfig(llmRelay);
       const messages = toLlmMessages(contextMessages);
       // WebLLM runs in-browser — intercept before any network call to the relay.
@@ -138,7 +144,8 @@ export function createApiClient({ relayClient }) {
 
       let res;
       try {
-        res = await relayClient.fetch('/chat', { method: 'POST', body: { messages, pid, relay: llmRelay, stream: true }, signal });
+        const [path, request] = chatRequest(llmRelay, { messages, pid, studyId, stream: true });
+        res = await relayClient.fetch(path, { ...request, signal });
       } catch (err) {
         if (wasAborted(err, signal)) return { status: 'aborted', partial: '' };
         console.error('[ERROR] Error sending chat message:', err.message);

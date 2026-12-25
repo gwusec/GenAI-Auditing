@@ -29,6 +29,8 @@ Pick the backend with the profile:
 | `local` | In each browser (IndexedDB), until exported. One machine, e.g. a lab computer where the investigator and auditors share a browser. | [`docs/deploy-local.md`](docs/deploy-local.md) |
 | `supabase` | A shared Supabase (Postgres) database, with per-study isolation. Studies with many participants on their own devices. | [`docs/deploy-supabase.md`](docs/deploy-supabase.md) |
 
+To run the public demo's live chat on your own Ollama model, see [`docs/deploy-demo.md`](docs/deploy-demo.md).
+
 Models: by default the relay may call Ollama on the same machine. Studies can also use
 WebLLM (runs in the auditor's browser), other Ollama or vLLM servers you list, or a cloud
 provider (OpenAI, Anthropic, Gemini) whose key you set in `.env`.
@@ -46,6 +48,7 @@ npm run dev         # the app on http://localhost:3000; forwards /api and /chat 
 | `npm test` | Unit and integration tests (Vitest): app, relay, and the Supabase migrations (in PGlite) |
 | `npm run lint` | ESLint |
 | `npm run build` | The app, into `build/` (what the relay and the Docker image serve) |
+| `npm run build:demo` | The demo's guided example as a static page, into `build-demo/`. Host it anywhere; it needs no server. `REACT_APP_LIVE_DEMO_URL` sets where its optional live chat links to; empty leaves the live chat out |
 | `npm run build:lib` | The npm package, into `dist/` (see [Embed](#embed-trails-in-a-react-app)) |
 
 A development build has no relay in front of it to hand out settings, so it reads
