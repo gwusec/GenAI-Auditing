@@ -1,0 +1,50 @@
+name: Publish to npm
+
+# Publishes the npm package when a GitHub release is published. It signs in to
+# npm as a trusted publisher (OIDC), so no token is stored. Set-up and release
+# steps: docs/releasing.md. npm refuses while package.json has "private": true.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Trusted publishing needs npm 11.5.1 or later, which Node 24 includes.
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+
+      - name: Check that the tag matches the version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Install relay dependencies
+        working-directory: server
+        run: npm ci --omit=dev
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      # `prepack` builds dist/ first.
+      - name: Publish
+        run: npm publish --access public

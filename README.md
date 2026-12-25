@@ -74,12 +74,12 @@ The package exports the whole platform as one component. It isn't on npm yet; bu
 `npm pack` (which runs `build:lib`) and install the tarball:
 
 ```bash
-npm install react@19 react-dom@19 ./trails-ui-chatbot-1.0.2.tgz
+npm install react@19 react-dom@19 ./trails-audit-1.0.2.tgz
 ```
 
 ```jsx
-import { TrailsApp } from 'trails-ui-chatbot';
-import 'trails-ui-chatbot/style.css';
+import { TrailsApp } from 'trails-audit';
+import 'trails-audit/style.css';
 
 <TrailsApp
   config={{ backend: 'local', relayUrl: 'https://trails-relay.example.org' }}
@@ -186,6 +186,14 @@ docs/                 Deployment guides
 types/                Types for the npm package
 ```
 
+## Contributing
+
+Bug reports and pull requests are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md). Report
+security problems privately, as described in [`SECURITY.md`](SECURITY.md). What changed between
+versions is in [`CHANGELOG.md`](CHANGELOG.md), and the release steps are in
+[`docs/releasing.md`](docs/releasing.md).
+
 ## License
 
-Apache-2.0 — see [`LICENSE`](LICENSE).
+Apache-2.0 — see [`LICENSE`](LICENSE). The styles of the npm package include
+MIT-licensed work by others, listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
