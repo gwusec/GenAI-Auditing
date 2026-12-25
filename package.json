@@ -1,16 +1,37 @@
 {
-  "name": "trails-ui-chatbot",
+  "name": "trails-audit",
   "version": "1.0.2",
   "private": true,
   "description": "TRAILS: run structured bias and harm audits of chatbots (study platform as one React component).",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gwusec/GenAI-Auditing.git"
+  },
+  "homepage": "https://github.com/gwusec/GenAI-Auditing#readme",
+  "bugs": {
+    "url": "https://github.com/gwusec/GenAI-Auditing/issues"
+  },
+  "keywords": [
+    "chatbot",
+    "audit",
+    "llm",
+    "bias",
+    "harm",
+    "user-study",
+    "research",
+    "annotation",
+    "react"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "files": [
     "dist",
-    "types"
+    "types",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
   ],
   "module": "./dist/trails.js",
   "types": "./types/trails.d.ts",
@@ -96,7 +117,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "fake-indexeddb": "^6.2.8",
     "globals": "^17.14.0",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.3.0",
     "postcss": "^8.5.16",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
