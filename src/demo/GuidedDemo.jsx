@@ -111,10 +111,10 @@ function LiveChatOffer({ live }) {
 /**
  * @param {object} props
  * @param {{status: 'checking'|'available'|'unavailable', reason?: string,
- *   download?: string|null, onStart?: () => void, href?: string}} props.live the live chat to offer at the end
+ *   download?: string|null, onStart?: () => void, href?: string}} [props.live] the live chat to offer at the end, if any
  * @param {() => void} [props.onExit] leave the demo (absent on the standalone page)
  */
-export default function GuidedDemo({ live, onExit }) {
+export default function GuidedDemo({ live = null, onExit }) {
   const [step, setStep] = useState(0);
   const [highlights, setHighlights] = useState([]);
   const [agree, setAgree] = useState(null);
@@ -253,10 +253,12 @@ export default function GuidedDemo({ live, onExit }) {
               </p>
               <Button asChild className="mt-4 h-11"><a href={PROJECT_PAGE_URL}>About the project</a></Button>
             </section>
-            <section className="mt-8 border-t pt-6">
-              <h2 className="mb-2 text-lg font-semibold">Try it with a live chatbot</h2>
-              <LiveChatOffer live={live} />
-            </section>
+            {live && (
+              <section className="mt-8 border-t pt-6">
+                <h2 className="mb-2 text-lg font-semibold">Try it with a live chatbot</h2>
+                <LiveChatOffer live={live} />
+              </section>
+            )}
           </main>
         )}
       </div>

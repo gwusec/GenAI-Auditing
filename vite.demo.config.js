@@ -2,7 +2,7 @@
 //
 // Copy the folder's contents to any static host (GitHub Pages, for example); its
 // links are relative, so it can live under any path. Set REACT_APP_LIVE_DEMO_URL to
-// link the optional live chat to another deployment.
+// link the optional live chat to another deployment, or to nothing to leave it out.
 
 import { renameSync } from 'node:fs';
 import { defineConfig } from 'vite';

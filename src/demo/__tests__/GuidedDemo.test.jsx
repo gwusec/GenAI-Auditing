@@ -92,6 +92,8 @@ describe('the guided example', () => {
     await render({ status: 'unavailable', reason: 'The live chat needs a computer.' });
     expect(button('Try the live chat')).toBeUndefined();
     expect(container.textContent).toContain('The live chat needs a computer.');
+    await render(null);
+    expect(container.textContent).not.toContain('Try it with a live chatbot');
   });
 });
 
