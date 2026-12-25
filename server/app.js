@@ -182,6 +182,14 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
     res.json(config.browser);
   });
 
+  // A public site that only offers the demo: nothing here takes a model, a server
+  // or instructions from the browser.
+  if (config.demoOnly) {
+    app.all(['/chat', '/api/relay-config', '/api/models', '/api/ollama/*'], (req, res) => (
+      res.status(403).json({ statusCode: 403, error: 'This site only offers the demo.' })
+    ));
+  }
+
   // What the study editor may choose from. Contains no secrets.
   app.get('/api/relay-config', setupPerIp, investigator, (req, res) => {
     const keyed = (p) => ({ keyConfigured: Boolean(config.providers[p].apiKey) });
@@ -211,20 +219,9 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
     return relay;
   }
 
-  app.post('/chat', chatPerIp, signedIn, chatPerUser, route(async (req, res) => {
-    const { messages, stream } = req.body || {};
-    const problem = checkMessages(messages, config.limits.maxMessages);
-    if (problem) return res.status(400).json({ statusCode: 400, error: problem });
-
-    let relay;
-    let target;
-    try {
-      relay = await relayForRequest(req.body, req.user);
-      target = resolveTarget(relay, config);
-    } catch (err) { return sendFailure(res, describeFailure(err)); }
-
-    const decoding = resolveDecoding(relay, { maxTokensCap: config.limits.maxTokensCap });
-    const outgoing = ensureSystemMessage(messages.map((m) => ({ role: m.role, content: m.content })), relay.systemPrompt);
+  /** Send a conversation to the model and its reply to the browser, streamed if asked and possible. */
+  async function reply(res, { target, messages, systemPrompt, decoding, stream }) {
+    const outgoing = ensureSystemMessage(messages.map((m) => ({ role: m.role, content: m.content })), systemPrompt);
     const guard = createGuard(res, config.requestTimeoutMs);
     try {
       if (stream && canStream(target)) {
@@ -248,7 +245,52 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
     } finally {
       guard.dispose();
     }
+  }
+
+  app.post('/chat', chatPerIp, signedIn, chatPerUser, route(async (req, res) => {
+    const { messages, stream } = req.body || {};
+    const problem = checkMessages(messages, config.limits.maxMessages);
+    if (problem) return res.status(400).json({ statusCode: 400, error: problem });
+
+    let relay;
+    let target;
+    try {
+      relay = await relayForRequest(req.body, req.user);
+      target = resolveTarget(relay, config);
+    } catch (err) { return sendFailure(res, describeFailure(err)); }
+
+    const decoding = resolveDecoding(relay, { maxTokensCap: config.limits.maxTokensCap });
+    return reply(res, { target, messages, systemPrompt: relay.systemPrompt, decoding, stream });
   }));
+
+  // --- The public demo's live chat ----------------------------------------------
+  // No sign-in: the model, instructions and reply length come only from the
+  // relay's settings (config.demo), and visitors share a daily allowance.
+  if (config.demo) {
+    const { demo } = config;
+    const demoPerIp = rateLimit(demo.perIp, (req) => req.ip, "You're sending messages quickly. Please wait a minute and try again.");
+    const demoPerDay = rateLimit(demo.perDay, () => 'everyone', 'The live demo has reached its limit for today. Please try again tomorrow.');
+    const target = { kind: 'ollama', url: demo.url, model: checkModelId(demo.model), noThinking: true };
+    const decoding = resolveDecoding({ decoding: { temperature: 0.7, maxTokens: demo.maxTokens } }, { maxTokensCap: config.limits.maxTokensCap });
+    let active = 0;
+
+    const checkDemoMessages = (req, res, next) => {
+      const { messages } = req.body || {};
+      const problem = checkMessages(messages, demo.maxMessages)
+        || (messages.some((m) => m.role === 'user' && m.content.length > demo.maxMessageChars) ? `Please keep each message under ${demo.maxMessageChars} characters.` : null)
+        || (messages.reduce((sum, m) => sum + m.content.length, 0) > demo.maxTotalChars ? 'This demo chat has become too long. End it to see your results.' : null);
+      return problem ? res.status(400).json({ statusCode: 400, error: problem }) : next();
+    };
+    const checkDemoFree = (req, res, next) => {
+      if (active >= demo.maxConcurrent) return res.status(503).json({ statusCode: 503, error: 'The live demo is busy right now. Please try again in a moment.' });
+      active += 1;
+      res.on('close', () => { active -= 1; });
+      return next();
+    };
+    app.post('/api/demo/chat', demoPerIp, checkDemoMessages, checkDemoFree, demoPerDay, route((req, res) => reply(res, {
+      target, messages: req.body.messages, systemPrompt: demo.systemPrompt, decoding, stream: Boolean(req.body.stream),
+    })));
+  }
 
   // --- Study setup (investigators) --------------------------------------------
   // One endpoint for the study editor's model picker: the models available for a

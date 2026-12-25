@@ -17,6 +17,8 @@
  * @property {string} relayUrl base URL of the TRAILS relay (default: this site)
  * @property {boolean} commercialConnectors offer OpenAI / Anthropic / Gemini / vLLM
  *   in the study editor (self-hosted deployments)
+ * @property {string|null} demoModel the model the relay offers the public demo's live chat
+ * @property {boolean} demoOnly this site offers the demo and nothing else
  * @property {string[]} problems configuration errors; the app shows them instead of starting
  * @property {string[]} warnings
  * @property {'server'|'build'|'host'} source where the settings came from (for
@@ -30,6 +32,8 @@
  * @property {{url?: string, anonKey?: string}|null} [supabase]
  * @property {string} [relayUrl]
  * @property {boolean|string} [commercialConnectors]
+ * @property {string} [demoModel]
+ * @property {boolean|string} [demoOnly]
  */
 
 const truthy = (v) => v === true || ['true', 'on', '1', 'yes'].includes(String(v ?? '').trim().toLowerCase());
@@ -66,6 +70,8 @@ export function createTrailsConfig(settings = {}, { location = defaultLocation()
       : null,
     relayUrl: relayUrl.replace(/\/+$/, ''),
     commercialConnectors: truthy(settings.commercialConnectors),
+    demoModel: text(settings.demoModel) || null,
+    demoOnly: truthy(settings.demoOnly),
     problems: Object.freeze(problems),
     warnings: Object.freeze([...warnings]),
     source,
@@ -122,7 +128,7 @@ export function loadTrailsConfig(env = {}, location = defaultLocation(), runtime
   const merged = { ...settings };
   const fromServer = Boolean(runtime && typeof runtime === 'object');
   if (fromServer) {
-    for (const key of ['backend', 'supabase', 'relayUrl', 'commercialConnectors']) {
+    for (const key of ['backend', 'supabase', 'relayUrl', 'commercialConnectors', 'demoModel', 'demoOnly']) {
       if (runtime[key] !== undefined) merged[key] = runtime[key];
     }
   }

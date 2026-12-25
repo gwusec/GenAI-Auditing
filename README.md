@@ -29,6 +29,8 @@ Pick the backend with the profile:
 | `local` | In each browser (IndexedDB), until exported. One machine, e.g. a lab computer where the investigator and auditors share a browser. | [`docs/deploy-local.md`](docs/deploy-local.md) |
 | `supabase` | A shared Supabase (Postgres) database, with per-study isolation. Studies with many participants on their own devices. | [`docs/deploy-supabase.md`](docs/deploy-supabase.md) |
 
+To run the public demo's live chat on your own Ollama model, see [`docs/deploy-demo.md`](docs/deploy-demo.md).
+
 Models: by default the relay may call Ollama on the same machine. Studies can also use
 WebLLM (runs in the auditor's browser), other Ollama or vLLM servers you list, or a cloud
 provider (OpenAI, Anthropic, Gemini) whose key you set in `.env`.

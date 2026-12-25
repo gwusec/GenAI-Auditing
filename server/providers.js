@@ -122,7 +122,7 @@ function headersFor(target) {
 // top_p, or both together. When a provider refuses one, it is left out and the
 // request sent again; what each model refused is remembered until a restart.
 const refusedSettings = new Map(); // "provider model" -> { omit: Set, tokenField }
-const settingsKey = (target) => `${target.provider} ${target.baseUrl} ${target.model}`;
+const settingsKey = (target) => `${target.provider || target.kind} ${target.baseUrl || target.url} ${target.model}`;
 
 function settingsFor(target) {
   return refusedSettings.get(settingsKey(target))
@@ -134,6 +134,10 @@ const omittedSettings = (target) => [...settingsFor(target).omit];
 
 /** Learn from a provider's 400 answer. Returns true when the request is worth sending again. */
 function adjustSettings(target, body, message) {
+  if (target.kind === 'ollama' && 'think' in body && /think/i.test(message)) {
+    refusedSettings.set(settingsKey(target), { omit: new Set(['think']) });
+    return true;
+  }
   if (target.kind !== 'api' || !['openai', 'anthropic'].includes(target.format)) return false;
   const current = settingsFor(target);
   const next = { omit: new Set(current.omit), tokenField: current.tokenField };
@@ -163,6 +167,8 @@ function buildChatRequest(target, messages, decoding, { stream }) {
       url: `${target.url}/api/chat`, headers,
       body: {
         model: target.model, messages, stream,
+        // Some models write a long hidden "thinking" part first unless told not to.
+        ...(target.noThinking && !omit.has('think') ? { think: false } : {}),
         options: { temperature: decoding.temperature, num_predict: decoding.maxTokens, ...(topP !== undefined ? { top_p: topP } : {}) },
       },
     };
@@ -257,7 +263,7 @@ async function postChat(target, messages, decoding, { stream, ...options }) {
       if (!err.response || err.response.status !== 400) throw err;
       err.providerMessage = await providerMessage(err);
       if (attempt >= 3 || !adjustSettings(target, req.body, err.providerMessage)) throw err;
-      console.warn(`[relay] ${target.provider} ${target.model} refused a setting; trying again without it: ${shown(err.providerMessage)}`);
+      console.warn(`[relay] ${target.provider || target.kind} ${target.model} refused a setting; trying again without it: ${shown(err.providerMessage)}`);
     }
   }
 }
