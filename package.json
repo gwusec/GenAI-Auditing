@@ -4,13 +4,34 @@
   "private": true,
   "description": "TRAILS: run structured bias and harm audits of chatbots (study platform as one React component).",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gwusec/GenAI-Auditing.git"
+  },
+  "homepage": "https://github.com/gwusec/GenAI-Auditing#readme",
+  "bugs": {
+    "url": "https://github.com/gwusec/GenAI-Auditing/issues"
+  },
+  "keywords": [
+    "chatbot",
+    "audit",
+    "llm",
+    "bias",
+    "harm",
+    "user-study",
+    "research",
+    "annotation",
+    "react"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "files": [
     "dist",
-    "types"
+    "types",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
   ],
   "module": "./dist/trails.js",
   "types": "./types/trails.d.ts",

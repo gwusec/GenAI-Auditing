@@ -180,6 +180,14 @@ docs/                 Deployment guides
 types/                Types for the npm package
 ```
 
+## Contributing
+
+Bug reports and pull requests are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md). Report
+security problems privately, as described in [`SECURITY.md`](SECURITY.md). What changed between
+versions is in [`CHANGELOG.md`](CHANGELOG.md), and the release steps are in
+[`docs/releasing.md`](docs/releasing.md).
+
 ## License
 
-Apache-2.0 — see [`LICENSE`](LICENSE).
+Apache-2.0 — see [`LICENSE`](LICENSE). The styles of the npm package include
+MIT-licensed work by others, listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
