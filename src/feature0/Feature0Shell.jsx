@@ -6,6 +6,7 @@
 //   /demo/live             the demo's optional second step, a live chat (this browser only)
 //   /study/:id             an auditor's session in a study they joined
 //   /studies/:id[/:section] study editor (sections: details, model, …, share)
+//   /studies/:id/findings  what participants marked, across conversations
 //   /studies/:id/data      the study's collected data
 //   /studies/:id/preview   an investigator trying their own study
 //
@@ -33,6 +34,7 @@ const LiveDemoIntro = lazyScreen(() => import('../demo/LiveDemoIntro'));
 const LiveDemoFinished = lazyScreen(() => import('../demo/LiveDemoFinished'));
 const StudyDashboard = lazyScreen(() => import('./StudyDashboard'));
 const StudyData = lazyScreen(() => import('./StudyData'));
+const StudyFindings = lazyScreen(() => import('./findings/StudyFindings'));
 const StudyEditor = lazyScreen(() => import('./editor/StudyEditor'));
 
 export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
@@ -361,6 +363,7 @@ function ShellRoutes({ appProps = {} }) {
   if (m) {
     if (!isInvestigator) return <Feature0Gate initialRole="investigator" />;
     if (m.section === 'preview') return <PreviewSession studyId={m.id} appProps={appProps} />;
+    if (m.section === 'findings') return <StudyFindings key={m.id} studyId={m.id} />;
     if (m.section === 'data') return <StudyData studyId={m.id} />;
     return <StudyEditor studyId={m.id} section={m.section || 'details'} />;
   }

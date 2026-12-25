@@ -60,6 +60,7 @@ const PLAIN_ISSUES = [
   [/^limits\.conversationsPerAuditor/, 'Conversations each must be a whole number, 1 or more.'],
   [/^guidance\.sidebarMessage/, 'The sidebar note can be at most 500 characters.'],
   [/^each guidance principle/, 'Each principle must be one line of at most 300 characters.'],
+  [/^evaluation\.spanHighlighting\.categories/, 'Give each problem category its own short name.'],
   [/^evaluation\.turnReactions\.types/, 'Pick at least one reaction, or turn reactions off.'],
   [/^completion\.code/, 'The completion code can be at most 100 characters.'],
   [/^completion\.redirectUrl/, 'The return link must be a full web address starting with https:// (or http://).'],
@@ -179,6 +180,9 @@ export function summarizeStudy(draft) {
     { section: 'audit', label: label('audit'), rows: [
       ['Reactions while chatting', reactions.enabled ? ((reactions.types || []).map((t) => REACTION_LABELS[t] || t).join(', ') || 'None picked') : 'Off'],
       ['Highlight problem phrases', ev.spanHighlighting && ev.spanHighlighting.enabled ? 'On' : 'Off'],
+      ...(ev.spanHighlighting && ev.spanHighlighting.enabled
+        ? [['Problem categories', (ev.spanHighlighting.categories || []).map((c) => c.name).join(', ') || 'None']]
+        : []),
     ] },
     { section: 'questionnaire', label: label('questionnaire'), rows: questionnaireRows },
     { section: 'consent', label: label('consent'), rows: [

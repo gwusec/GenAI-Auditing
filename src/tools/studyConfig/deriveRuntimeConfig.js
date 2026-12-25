@@ -154,7 +154,10 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
         enabled: cfg.evaluation.questionnaire.enabled,
         schema: cfg.evaluation.questionnaire.schema ?? null,
       },
-      spanHighlighting: { enabled: cfg.evaluation.spanHighlighting.enabled },
+      spanHighlighting: {
+        enabled: cfg.evaluation.spanHighlighting.enabled,
+        categories: (cfg.evaluation.spanHighlighting.categories || []).map((c) => ({ ...c })),
+      },
     },
 
     // --- what auditors see while chatting ---

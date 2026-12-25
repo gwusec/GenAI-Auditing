@@ -289,7 +289,7 @@ accessible.
 
 Tracked in `PLAN.md` but **not** scheduled before V1 (none started as of 2026-12-11):
 image generation + annotation (`MOD-6`, `SEC-5`); near-real-time observability and richer
-in-app analysis (`DASH-5`, `DASH-6`); span category taxonomy (`EVAL-4`); Prolific completion
+in-app analysis (`DASH-5`, `DASH-6`; the findings page is done); span category taxonomy (`EVAL-4`, done 2026-12-25); Prolific completion
 handoff (`AUD-10`); multi-language UI (`DEP-5`).
 
 ---

@@ -46,6 +46,7 @@ export function loadAuditDraft(conversationId) {
       id: typeof h.id === 'string' && h.id ? h.id : newHighlightId(),
       color: isInt(h.color) ? h.color : i,
       explanation: typeof h.explanation === 'string' ? h.explanation : '',
+      label: typeof h.label === 'string' && h.label ? h.label : null,
     }));
   } catch {
     return [];

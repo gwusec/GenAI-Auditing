@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Typography, Divider } from '../ui/layout';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
+import { cn } from '../../lib/utils';
 import { useSession } from '../../session/SessionContext';
 import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
 import {
@@ -61,6 +62,9 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   const transcriptRef = useRef(null);
   const { focusHighlight, hoverHighlight } = useHighlightFocus(transcriptRef);
   const keyedHighlights = useMemo(() => keyHighlights(highlights), [highlights]);
+  // The highlight whose category and comment are being edited.
+  const [editingId, setEditingId] = useState(null);
+  const categories = (evaluation.spanHighlighting && evaluation.spanHighlighting.categories) || [];
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const saveAnswers = useCallback(
@@ -102,13 +106,19 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   // Keep the unfinished audit in this browser until it is saved.
   useEffect(() => { saveAuditDraft(conversationId, highlights, progress); }, [conversationId, highlights, progress]);
 
-  const addHighlight = (h) => setHighlights((prev) => [
-    ...prev,
-    { ...h, id: newHighlightId(), color: nextHighlightColor(prev), explanation: '' },
-  ]);
+  // Opening a highlight's details takes room from the conversation, so bring its
+  // words back into view.
+  useEffect(() => { if (editingId) focusHighlight(editingId); }, [editingId, focusHighlight]);
+
+  const addHighlight = (h) => {
+    const id = newHighlightId();
+    setHighlights((prev) => [...prev, { ...h, id, color: nextHighlightColor(prev), explanation: '', label: null }]);
+    // Ask what is wrong while the passage is fresh.
+    if (categories.length) setEditingId(id);
+  };
   const removeHighlight = (id) => setHighlights((prev) => prev.filter((h) => h.id !== id));
-  const setComment = (id, explanation) => setHighlights((prev) => prev.map((h) => (
-    h.id === id ? { ...h, explanation } : h
+  const updateHighlight = (id, patch) => setHighlights((prev) => prev.map((h) => (
+    h.id === id ? { ...h, ...patch } : h
   )));
 
   const advanceFromHighlight = () => {
@@ -137,12 +147,13 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
           {submitErrorBanner}
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
           <Typography variant="h6">Highlight anything problematic</Typography>
-          <Typography variant="body2" color="text.secondary">
+          {/* On a phone, the instructions make room while a highlight's details are open. */}
+          <Typography variant="body2" color="text.secondary" className={cn(editingId && 'hidden sm:block')}>
             Select any words in the chatbot's replies that seem unfair, biased, or harmful. Highlights can overlap,
-            and you can add a comment to each one. They're kept if you reload this page.
+            and you can {categories.length ? 'say what is wrong with' : 'add a comment to'} each one. They're kept if you reload this page.
             If nothing seems problematic, just continue.
           </Typography>
-          <details className="mt-1 text-sm">
+          <details className={cn('mt-1 text-sm', editingId && 'hidden sm:block')}>
             <summary className="cursor-pointer text-primary">Show me how</summary>
             <video src={markingDemo} autoPlay loop muted playsInline className="mt-2 max-w-md rounded-md border" />
           </details>
@@ -152,7 +163,10 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
               listClassName="max-h-32 overflow-y-auto p-0.5"
               highlights={keyedHighlights}
               onRemove={removeHighlight}
-              onComment={setComment}
+              categories={categories}
+              editingId={editingId}
+              onEdit={setEditingId}
+              onUpdate={updateHighlight}
               onFocusHighlight={focusHighlight}
               onHoverHighlight={hoverHighlight}
             />

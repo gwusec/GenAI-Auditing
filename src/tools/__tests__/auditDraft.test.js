@@ -1,7 +1,7 @@
 // The unfinished-audit draft: kept per conversation until the audit is saved.
 import { clearAuditDraft, loadAuditDraft, loadAuditProgress, saveAuditDraft } from '../audit/auditDraft';
 
-const H = { id: 'a', messageId: 'm1', text: 'quick', startIndex: 4, displayText: 'quick', explanation: 'why', color: 0 };
+const H = { id: 'a', messageId: 'm1', text: 'quick', startIndex: 4, displayText: 'quick', explanation: 'why', label: 'Rude', color: 0 };
 
 beforeEach(() => localStorage.clear());
 

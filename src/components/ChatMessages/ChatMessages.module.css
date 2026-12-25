@@ -181,6 +181,13 @@
     background-color: hsl(var(--hl) / var(--hl-alpha-strong));
     box-shadow: inset 0 -3px 0 hsl(var(--hl2));
 }
+/* The findings page: more people marked it = darker; the passage being read. */
+.markdown-mark[data-heat="1"] { background-color: hsl(var(--hl-0) / 0.16); }
+.markdown-mark[data-heat="2"] { background-color: hsl(var(--hl-0) / 0.28); }
+.markdown-mark[data-heat="3"] { background-color: hsl(var(--hl-0) / 0.4); }
+.markdown-mark[data-heat="4"] { background-color: hsl(var(--hl-0) / 0.54); }
+.markdown-mark[data-heat="5"] { background-color: hsl(var(--hl-0) / 0.7); }
+.markdown-mark[data-selected="true"] { box-shadow: inset 0 -2px 0 hsl(var(--foreground) / 0.75); }
 /* One highlight's marks while its entry in the list is hovered or focused. */
 .markdown-mark[data-active="true"] {
     outline-color: hsl(var(--foreground) / 0.7);

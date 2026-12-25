@@ -109,8 +109,11 @@ Types are included (`types/trails.d.ts`). Things to know:
 **Investigator → study → auditor.** An investigator signs in, creates a study in the study
 editor (`src/feature0/editor/`), opens it and shares an access code or link. Auditors join
 with the code, pass the consent gate, chat with the configured model, and audit the
-responses: highlights, reactions, and the study's questionnaire. Their sessions resume after
-a reload. The investigator downloads the data (CSV or JSON) from the study's data page.
+responses: highlights (each with an optional problem category and comment), reactions, and
+the study's questionnaire. Their sessions resume after
+a reload. The study's findings page shows which problems people marked, where they
+agree on a shared opening message, and each marked conversation. The investigator downloads
+the data (CSV or JSON) from the study's data page.
 
 **Relay.** The frontend never calls a provider directly. It POSTs to the relay (`server/`),
 which resolves the provider key from its own environment, applies the study's system prompt

@@ -37,6 +37,7 @@ function Finding({ row }) {
       <>
         <p className="text-xs font-semibold text-muted-foreground">Highlighted words</p>
         <blockquote className="mt-1 border-l-4 border-primary/50 pl-3">{row.quoted_text}</blockquote>
+        {row.label && <p className="mt-2 text-sm"><span className="font-semibold">Problem:</span> {row.label}</p>}
         {row.explanation && <p className="mt-2 text-sm"><span className="font-semibold">Comment:</span> {row.explanation}</p>}
       </>
     );

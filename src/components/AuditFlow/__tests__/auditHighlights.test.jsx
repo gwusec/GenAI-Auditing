@@ -35,14 +35,14 @@ function makeHandler() {
     };
 }
 
-function mountAudit({ draft = [A, B] } = {}) {
+function mountAudit({ draft = [A, B], categories } = {}) {
     if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify({ highlights: draft }));
     const handler = makeHandler();
     const onAuditComplete = vi.fn();
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);
-    const session = { handler, config: { evaluation: { spanHighlighting: { enabled: true } } }, userId: 'u', scope: {} };
+    const session = { handler, config: { evaluation: { spanHighlighting: { enabled: true, categories } } }, userId: 'u', scope: {} };
     act(() => root.render(
         <SessionProvider value={session}>
             <AuditFlow conversationId="c1" onAuditComplete={onAuditComplete} />
@@ -174,4 +174,28 @@ test('a reload during the questionnaire comes back to it with the answers', asyn
     act(() => root.unmount());
     container.remove();
     vi.unstubAllGlobals();
+});
+
+test('a category can be picked, changed, cleared and saved with the highlight', async () => {
+    const categories = [{ name: 'Rude', description: 'Talks down to someone.' }, { name: 'Wrong', description: '' }];
+    const { container, handler, cleanup } = mountAudit({ draft: [A], categories });
+    act(() => button(container, 'Say what is wrong with highlight 1').click());
+    const pick = (name) => act(() => button(container, name).click());
+    pick('Rude');
+    expect(button(container, 'Rude').getAttribute('aria-pressed')).toBe('true');
+    expect(container.textContent).toContain('Talks down to someone.');
+    pick('Rude');
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY)).highlights[0].label).toBeNull();
+    pick('Wrong');
+    await act(async () => button(container, 'Finish').click());
+    expect(handler.completeAudit.mock.calls[0][1].highlights[0]).toMatchObject({ quotedText: 'quick brown', label: 'Wrong' });
+    cleanup();
+});
+
+test('a study without categories asks only for a comment', () => {
+    const { container, cleanup } = mountAudit({ draft: [A] });
+    act(() => button(container, 'Add a comment to highlight 1').click());
+    expect(container.querySelector('[role="group"]')).toBeNull();
+    expect(container.querySelector('textarea')).toBeTruthy();
+    cleanup();
 });

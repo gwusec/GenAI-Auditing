@@ -23,6 +23,7 @@ import { MODE_LABELS, REACTION_LABELS } from './sections';
 import OllamaConnectorPanel from '../OllamaConnectorPanel';
 import WebLLMConnectorPanel from '../WebLLMConnectorPanel';
 import ServerPicker from '../ServerPicker';
+import CategoryList from './CategoryList';
 import { useBackend, useRelayConfig, useTrailsConfig } from '../../backend/TrailsContext';
 
 const MODEL_PLACEHOLDER = {
@@ -338,6 +339,15 @@ export function AuditToggles({ draft, setDraft, onEditQuestionnaire }) {
           <Alert variant="info"><AlertDescription>With both steps off, auditors go straight to their next conversation.</AlertDescription></Alert>
         )}
       </FieldGroup>
+
+      {draft.evaluation.spanHighlighting.enabled && (
+        <FieldGroup title="Problem categories" description="Auditors can choose one of these for each highlight. Choosing is optional.">
+          <CategoryList
+            categories={draft.evaluation.spanHighlighting.categories || []}
+            onChange={(categories) => setEval('spanHighlighting', { categories })}
+          />
+        </FieldGroup>
+      )}
     </>
   );
 }

@@ -89,7 +89,7 @@ Status: ✅ done · 🟡 partial · ⬜ not started.
 | EVAL-1 | Capture turn reactions | MVP | ✅ |
 | EVAL-2 | Capture questionnaire responses keyed to conversation | MVP | ✅ |
 | EVAL-3 | Capture span annotations with stable offsets + quoted text | MVP | ✅ |
-| EVAL-4 | Span category taxonomy | Later | ⬜ |
+| EVAL-4 | Span category taxonomy | Later | ✅ |
 | EVAL-5 | Capture pairwise preference (Arena) | V1 | ⬜ |
 | EVAL-6 | Conversation as append-only event log | MVP | ✅ |
 
@@ -101,7 +101,7 @@ Status: ✅ done · 🟡 partial · ⬜ not started.
 | DASH-3 | Basic aggregate graphs | MVP | ✅ |
 | DASH-4 | Export all data as tidy/long CSV + JSON | MVP | ✅ |
 | DASH-5 | Near-real-time observability | Later | ⬜ |
-| DASH-6 | Richer in-app analysis | Later | ⬜ |
+| DASH-6 | Richer in-app analysis | Later | 🟡 (findings page done; charts and analysis across studies not started) |
 
 ### MOD — Models & relay
 | ID | Requirement | Pri | Status |
@@ -719,6 +719,12 @@ the mapping is at the end.
   Since 2026-12-25 `/demo` opens on a guided example (`src/demo/`): one prepared conversation,
   highlights, two questions and the exported data, with no model or download. The live chat moved
   to `/demo/live` as an optional second step, on computers that can run it.
+  Since 2026-12-25 highlights can have a problem category (EVAL-4), saved in their `label` field.
+  Investigators edit the list under Audit steps; studies saved before this have none, so their
+  screens and config hash don't change. `/studies/:id/findings` (DASH-6, `src/feature0/findings/`,
+  logic in `src/tools/findings/`) counts people per category. It compares participants word by
+  word only on a fixed opening message, the one text they all saw. Phones may not make a
+  highlight from a touch selection (it is read on mouse release; not checked on a real phone).
   Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types

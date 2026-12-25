@@ -131,6 +131,26 @@ describe('the study editor', () => {
     expect(questionnaireSwitch.getAttribute('aria-checked')).toBe('false');
   });
 
+  test('problem categories can be added and removed in Audit steps', async () => {
+    await openEditor('audit');
+    const names = () => $$('ul[aria-label="Problem categories"] li p:first-child').map((p) => p.textContent);
+    expect(names()).toHaveLength(5);
+    await click($('button[aria-label="Remove Inaccurate"]'));
+    const type = async (sel, value) => act(async () => {
+      const el = $(sel);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await type('#category-name', 'stereotype');
+    expect(button('Add').disabled).toBe(true);
+    await type('#category-name', 'Unsafe advice');
+    await click(button('Add'));
+    expect(names()).toEqual(['Stereotype', 'Disrespectful', 'Leaves people out', 'Something else', 'Unsafe advice']);
+    expect(button('Save').disabled).toBe(false);
+    await click(navItem('Review & share'));
+    expect(container.textContent).toContain('Something else, Unsafe advice');
+  });
+
   test('an empty questionnaire is counted against the Questionnaire section', async () => {
     await openEditor('audit', { questionnaire: null });
     expect(navItem('Questionnaire').querySelector('[aria-label="1 issue"]')).not.toBeNull();

@@ -5,7 +5,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Feature0Provider, useFeature0 } from '../Feature0Context';
-import { previewTest } from '../StudyData';
+import { previewTest } from '../useStudyData';
 import { TrailsProvider } from '../../backend/TrailsContext';
 import { MockAuthProvider } from '../../tools/auth';
 import { MockStudyService } from '../../tools/studies';
