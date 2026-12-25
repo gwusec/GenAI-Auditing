@@ -377,7 +377,7 @@ describe('configuration defaults fail safe', () => {
 
   test('a Supabase build turns on sign-in checks even without runtime env vars', () => {
     const c = loadConfig({}, { buildInfo: { supabaseUrl: 'https://proj.supabase.co', supabaseAnonKey: 'anon' } });
-    expect(c.auth).toEqual({ kind: 'supabase', url: 'https://proj.supabase.co', anonKey: 'anon' });
+    expect(c.auth).toMatchObject({ kind: 'supabase', url: 'https://proj.supabase.co', anonKey: 'anon' });
     expect(c.supabaseBrowserUrl).toBe('https://proj.supabase.co');
   });
 

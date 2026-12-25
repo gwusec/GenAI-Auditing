@@ -118,6 +118,9 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
   );
   const supabaseUrl = normalizeServerUrl(env.SUPABASE_URL || '') || supabaseBrowserUrl;
   const supabaseAnonKey = String(env.SUPABASE_ANON_KEY || env.REACT_APP_SUPABASE_ANON_KEY || built.supabaseAnonKey || '').trim();
+  // Secret: lets the relay read study settings that participants may not see
+  // (studies.js). Never sent to browsers.
+  const serviceRoleKey = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const supabaseKnown = Boolean(supabaseBrowserUrl && supabaseAnonKey);
 
   // Where the app keeps accounts and data, decided here at start-up and handed
@@ -169,7 +172,7 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
     // Empty counts as unset (docker-compose passes unset settings as "").
     allowOllamaPull: String(env.ALLOW_OLLAMA_PULL ?? '').trim() === '' ? true : bool(env.ALLOW_OLLAMA_PULL),
     auth: usesSupabase
-      ? Object.freeze({ kind: 'supabase', url: supabaseUrl, anonKey: supabaseAnonKey })
+      ? Object.freeze({ kind: 'supabase', url: supabaseUrl, anonKey: supabaseAnonKey, serviceRoleKey })
       : null,
     supabaseBrowserUrl: usesSupabase ? supabaseBrowserUrl : null,
     // What the browser app is told at start-up (public values only).
@@ -183,6 +186,12 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
     warnings,
   };
 
+  if (config.auth && !serviceRoleKey) {
+    warnings.push('SUPABASE_SERVICE_ROLE_KEY is not set: the relay takes the model and instructions from the browser, '
+      + 'and participants cannot chat once migration 0008 is applied. See docs/deploy-supabase.md.');
+  } else if (config.auth && serviceRoleKey === supabaseAnonKey) {
+    warnings.push('SUPABASE_SERVICE_ROLE_KEY is the anon key; use the secret service_role key.');
+  }
   const anyKey = Object.values(providers).some((p) => p.apiKey) || config.vllmApiKey;
   if (!config.auth && anyKey && !isDevelopment) {
     warnings.push('Provider API keys are set but sign-in checks are off (local backend: no Supabase accounts). '

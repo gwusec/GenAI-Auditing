@@ -74,7 +74,7 @@ function StudySession({ appProps, onExit }) {
   const backend = useBackend();
   const {
     user, activeStudyId, activeStudy, previewMode, session,
-    consentAgreed, recordConsent, attachConversation, completeConversation,
+    completion, consentAgreed, recordConsent, attachConversation, completeConversation,
   } = useFeature0();
 
   const runtimeConfig = useMemo(() => resolveStudyRuntimeConfig({
@@ -118,6 +118,7 @@ function StudySession({ appProps, onExit }) {
         config={runtimeConfig}
         onConversationStart={attachConversation}
         onConversationComplete={completeConversation}
+        completion={completion}
       />
     </>
   );
