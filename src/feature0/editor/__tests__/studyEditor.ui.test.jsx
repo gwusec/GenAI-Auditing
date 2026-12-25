@@ -9,6 +9,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Feature0Shell from '../../Feature0Shell';
+import '../StudyEditor'; // The shell loads it on first use, which can outlast settled() on a slow machine.
 import { LayAuditProvider } from '../../../backend/LayAuditContext';
 import { RouterProvider } from '../../../router';
 import { MockAuthProvider } from '../../../tools/auth';
