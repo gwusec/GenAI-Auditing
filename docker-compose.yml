@@ -82,5 +82,6 @@ services:
       TRAILS_BACKEND: supabase
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
       # Only when browsers reach Supabase at a different address than the relay does.
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-}

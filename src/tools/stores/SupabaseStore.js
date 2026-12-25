@@ -106,18 +106,6 @@ export class SupabaseStore extends BaseConversationStore {
     return rows.map(rowToConversation);
   }
 
-  // Row-level security (0006) lets an auditor update only their own open chat;
-  // anything else updates no row.
-  async updateConversation(id, updatedData) {
-    const row = toRow(updatedData);
-    delete row.id;
-    const { data, error } = await this._c()
-      .from('conversations').update(row).eq('id', id).select().maybeSingle();
-    if (error) throw error;
-    if (!data) throw new ConversationClosedError();
-    return rowToConversation(data);
-  }
-
   // Append ONE chat event (and optionally end the chat) via the
   // append_chat_event RPC, so two tabs / a retry can't clobber each other's
   // events. The database refuses it once the chat has ended (0006).

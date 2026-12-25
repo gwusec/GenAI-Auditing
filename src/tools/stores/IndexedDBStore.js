@@ -38,14 +38,6 @@ export class IndexedDBStore extends BaseConversationStore {
 
   // Each write runs in one transaction (read, check the rules, write), so a
   // second tab can't slip a change in between.
-  async updateConversation(id, updatedData) {
-    return this.db.transaction('rw', this.db.conversations, async () => {
-      conversationRules.assertOpen(await this.db.conversations.get(id), updatedData.state);
-      await this.db.conversations.update(id, updatedData);
-      return this.db.conversations.get(id);
-    });
-  }
-
   async appendChatEvent(id, event, state = null) {
     return this.db.transaction('rw', this.db.conversations, async () => {
       const conv = await this.db.conversations.get(id);

@@ -79,6 +79,11 @@ const ChatBoxTutorial = ({ onComplete }) => {
     }
   };
 
+  const close = () => {
+    setVisible(false);
+    onComplete();
+  };
+
   if (!visible) {
     return null;
   }
@@ -100,13 +105,22 @@ const ChatBoxTutorial = ({ onComplete }) => {
       />
 
       {/* Centered Tutorial Dialogue */}
-      <Box className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white p-6 rounded-md max-w-[80%] text-center shadow-[0_0_10px_rgba(0,0,0,0.3)] z-[10000] pointer-events-auto">
+      <Box
+        role="dialog"
+        aria-modal="true"
+        aria-label="Chat tutorial"
+        onKeyDown={(e) => { if (e.key === 'Escape') close(); }}
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card text-card-foreground p-6 rounded-md max-w-[80%] text-center shadow-[0_0_10px_rgba(0,0,0,0.3)] z-[10000] pointer-events-auto"
+      >
         <Typography variant="body1" gutterBottom>
           {steps[step].content}
         </Typography>
-        <Button onClick={handleNext} className="mt-4">
-          {step < steps.length - 1 ? 'Next' : 'Close Tutorial'}
-        </Button>
+        <Box className="mt-4 flex flex-wrap justify-center gap-2">
+          {step < steps.length - 1 && <Button variant="ghost" onClick={close}>Skip tutorial</Button>}
+          <Button onClick={handleNext} autoFocus>
+            {step < steps.length - 1 ? 'Next' : 'Close Tutorial'}
+          </Button>
+        </Box>
       </Box>
     </Box>
   );
