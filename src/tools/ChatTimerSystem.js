@@ -156,11 +156,6 @@ class ChatTimerSystem {
   /** Same as snapshot(); kept so callers can read `timer.state.isPaused` etc. */
   get state() { return this.snapshot(); }
 
-  getTimeRemaining() {
-    const s = this.snapshot();
-    return { overall: s.overallTimeRemaining, current: s.currentChatTimeRemaining, currentChatIndex: s.currentChatIndex };
-  }
-
   // Fold the running time into the totals (before pausing or switching chats).
   _settle(now = Date.now()) {
     const ms = this._runningMs(now);

@@ -148,7 +148,7 @@ test('shorten cuts at a word boundary near the limit', () => {
     expect(cut).not.toMatch(/\s…$/);
 });
 
-test('a reload during the questionnaire comes back to it with the answers', () => {
+test('a reload during the questionnaire comes back to it with the answers', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     localStorage.setItem(DRAFT_KEY, JSON.stringify({ highlights: [A], step: 1, answers: { why: 'It said so' }, page: 0 }));
     const container = document.createElement('div');
@@ -164,6 +164,7 @@ test('a reload during the questionnaire comes back to it with the answers', () =
         </SessionProvider>,
     ));
     expect(container.textContent).toContain('Step 2 of 2');
+    await act(async () => { await import('../../Questionnaire/Questionnaire'); }); // loaded on demand
     const answer = container.querySelector('textarea');
     expect(answer.value).toBe('It said so');
     act(() => typeInto(answer, 'It said so twice'));

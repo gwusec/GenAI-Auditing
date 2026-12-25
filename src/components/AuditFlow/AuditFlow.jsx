@@ -16,7 +16,7 @@ import {
   keyHighlights, migrateLegacyHighlight, newHighlightId, nextHighlightColor,
 } from '../../tools/audit/spanHighlights';
 import { clearAuditDraft, loadAuditDraft, loadAuditProgress, saveAuditDraft } from '../../tools/audit/auditDraft';
-import Questionnaire from '../Questionnaire/Questionnaire';
+import Questionnaire from '../Questionnaire/lazyQuestionnaire';
 import ChatHistory from '../ChatHistory/ChatHistory';
 import HighlightList from './HighlightList';
 import useHighlightFocus from './useHighlightFocus';

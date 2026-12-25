@@ -28,6 +28,7 @@ import { AppState } from './appState';
 import ChatPage from "./pages/ChatPage";
 import AuditPage from "./pages/AuditPage";
 import CompletePage from "./pages/CompletePage";
+import Questionnaire from "./components/Questionnaire/lazyQuestionnaire";
 
 // A stable default: a fresh `{}` on every render would rebuild the timer system each time.
 const EMPTY_CONFIG = Object.freeze({});
@@ -69,6 +70,10 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
         config,
     }), [sessionStore, relayClient, scope, config]);
     useEffect(() => () => conversationHandler.destroy(), [conversationHandler]);
+
+    // Fetched while the participant chats, so the audit step doesn't wait for it.
+    const hasQuestionnaire = Boolean(config.evaluation?.questionnaire?.enabled);
+    useEffect(() => { if (hasQuestionnaire) Questionnaire.preload(); }, [hasQuestionnaire]);
     const session = useMemo(() => ({ handler: conversationHandler, config, userId: userId ?? null, scope }),
         [conversationHandler, config, userId, scope]);
 

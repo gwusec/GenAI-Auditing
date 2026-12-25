@@ -1,53 +1,5 @@
 /* src/components/MessageForm.module.css */
 
-.MessageForm {
-  padding: 10px;
-  display: flex;
-  align-items: center;
-  z-index: 100;
-}
-
-.MessageForm input {
-  flex-grow: 1;
-  padding: 10px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  margin-right: 10px;
-}
-
-.MessageForm button {
-  padding: 10px 20px;
-  border: none;
-  background-color: #007bff;
-  color: #fff;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.MessageForm button:hover {
-  background-color: #0056b3;
-}
-
-.message-form-text-input {
-  display: flex;
-  align-items: center;
-  padding: 8px 16px;       /* Adds padding for a pill shape */
-  border-radius: 999px;    /* Fully rounded edges */
-  border: 1px solid #ddd;  /* Optional: Light border */
-  background-color: #f0f0f0; /* Optional: Light background color */
-}
-
-.pill-container {
-  display: flex;
-  align-items: center;
-  padding: 8px 16px;
-  padding-left: 40px;
-  padding-right: 40px;
-  border-radius: 999px;           /* Fully rounded edges for pill shape */
-  background-color: #f0f0f0;      /* Light background color */
-  border: 1px solid #ddd;         /* Optional: Light border */
-}
-
 
 .container {
   display: flex;
@@ -84,20 +36,6 @@
   border-color: #007bff; /* Highlighted border color on focus */
   box-shadow: 0 4px 10px rgba(0, 123, 255, 0.2); /* Blue shadow on focus */
   background-color: #fff; /* Slightly lighter background */
-}
-
-.submitButton {
-  background-color: var(--primary-main);
-  color: white;
-}
-
-.submitButton:hover {
-  background-color: var(--primary-dark);
-}
-
-.submitButton:disabled {
-  background-color: var(--action-disabled-background);
-  color: var(--action-disabled);
 }
 
 /* Small, quiet safety pills shown just above the composer while typing. */

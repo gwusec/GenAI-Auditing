@@ -82,12 +82,6 @@ export const useNavigate = () => useRouter().navigate;
  */
 export const useHref = () => useRouter().href;
 
-/** The current query string as URLSearchParams. */
-export function useSearchParams() {
-  const { search } = useLocation();
-  return useMemo(() => new URLSearchParams(search), [search]);
-}
-
 /**
  * Match a path against a pattern like '/studies/:id/:section?'.
  * @returns {Record<string,string>|null} the params, or null when it doesn't match

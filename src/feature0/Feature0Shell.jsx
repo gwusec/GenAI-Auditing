@@ -15,18 +15,20 @@ import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Logout as LogoutIcon } from '../components/ui/icons';
-import AuditSession from '../AuditSession';
 import { Feature0Provider, useFeature0 } from './Feature0Context';
 import Feature0Gate from './Feature0Gate';
 import ConsentGate from './ConsentGate';
-import StudyDashboard from './StudyDashboard';
-import StudyData from './StudyData';
-import StudyEditor from './editor/StudyEditor';
+import { lazyScreen } from '../lib/lazyScreen';
 import { useBackend, useRelayConfig } from '../backend/TrailsContext';
 import { createDemoConversationStore } from '../backend';
 import { deriveRuntimeConfig, createDemoStudyConfig } from '../tools/studyConfig';
 import { matchPath, useLocation, useNavigate } from '../router';
 import { timerStorageKeys } from '../tools/ChatTimerSystem';
+
+const AuditSession = lazyScreen(() => import('../AuditSession'));
+const StudyDashboard = lazyScreen(() => import('./StudyDashboard'));
+const StudyData = lazyScreen(() => import('./StudyData'));
+const StudyEditor = lazyScreen(() => import('./editor/StudyEditor'));
 
 export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
   try {

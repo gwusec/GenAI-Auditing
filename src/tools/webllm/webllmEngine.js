@@ -120,15 +120,6 @@ export async function ensureModel(modelId, { onProgress } = {}) {
   }
 }
 
-export function isModelLoaded(modelId) {
-  return !!_engine && _engineModelId === modelId;
-}
-
-export async function unloadModel() {
-  if (_engine) { try { await _engine.unload(); } catch (_) { /* noop */ } }
-  _engine = null; _engineModelId = null;
-}
-
 // --- Chat --------------------------------------------------------------------
 // Stream a completion for `messages` ([{role,content}]). Applies decoding
 // (temperature/topP/maxTokens). Calls onToken(delta) per chunk; returns the full text.
