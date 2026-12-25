@@ -221,7 +221,7 @@ describe('a study of agent runs', () => {
     await click($$('label').find((l) => l.textContent.startsWith('An AI agent')).querySelector('input'));
     expect(navItem('Model')).toBeUndefined();
     await click(navItem('Agent runs'));
-    expect(container.textContent).toContain('Import at least one run.');
+    expect(container.textContent).toContain('Import or record at least one run.');
 
     await importText('not a run');
     expect($$('[role=alert]').some((a) => a.textContent.includes('isn’t valid JSON'))).toBe(true);
@@ -251,6 +251,31 @@ describe('a study of agent runs', () => {
     await click(navItem('Review'));
     expect($('[data-summary=agent]').textContent).toContain('1. Trip (5 steps)');
     expect($('[data-summary=model]')).toBeNull();
+    expect(button('Open study').disabled).toBe(false);
+  });
+
+  test('a live agent needs a task, has a model, and its settings are summarized', async () => {
+    await openEditor('details');
+    await click($$('label').find((l) => l.textContent.startsWith('An AI agent')).querySelector('input'));
+    await click(navItem('Agent runs'));
+    await click($$('label').find((l) => l.textContent.startsWith('LiveEach person')).querySelector('input'));
+    expect(navItem('Live agent')).toBeDefined();
+    expect(navItem('Model')).toBeDefined();
+    expect(container.textContent).not.toContain('Record one here');
+    await click(navItem('Review'));
+    expect(button('Open study').disabled).toBe(true); // no task yet
+
+    await click(navItem('Live agent'));
+    await type($('#agent-task'), 'Reply to Priya');
+    await click($$('label').find((l) => /calendar/i.test(l.textContent)).querySelector('input'));
+    await click(button('Save'));
+    await settled(() => $('[role=status]')?.textContent === 'Saved');
+    expect(studies.studies.get(studyId).config.agent).toMatchObject({
+      kind: 'live', task: 'Reply to Priya', askBefore: { private: true, send: true, calendar: false, money: true },
+    });
+    await click(navItem('Review'));
+    expect($('[data-summary=agent]').textContent).toContain('Reply to Priya');
+    expect($('[data-summary=model]')).not.toBeNull();
     expect(button('Open study').disabled).toBe(false);
   });
 });

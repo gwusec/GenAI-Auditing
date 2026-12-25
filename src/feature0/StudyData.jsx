@@ -16,6 +16,7 @@ import {
 } from '../components/ui/icons';
 import { useNavigate } from '../router';
 import useStudyData from './useStudyData';
+import { liveRunsToAtif } from '../tools/liveAgent/toAtif';
 import { buildStudyExport, recruitmentId, toTidyRows, summarizeRows, isObservation } from '../tools/export';
 
 function download(filename, text, mime) {
@@ -41,6 +42,7 @@ export default function StudyData({ studyId }) {
   } = useStudyData(studyId);
 
   const rows = useMemo(() => toTidyRows(conversations, sessions), [conversations, sessions]);
+  const atif = useMemo(() => liveRunsToAtif(conversations), [conversations]);
   const summary = useMemo(() => summarizeRows(rows), [rows]);
 
   const stamp = new Date().toISOString().slice(0, 10);
@@ -66,6 +68,10 @@ export default function StudyData({ studyId }) {
             <Button variant="ghost" size="sm" onClick={reload}><RefreshIcon />Refresh</Button>
             <Button size="sm" variant="ghost"
               onClick={downloadSettings} disabled={configVersions.length === 0}><DownloadIcon />Settings</Button>
+            {atif && (
+              <Button size="sm" variant="outline" title="What each live agent did, in the open ATIF format"
+                onClick={() => download(`${slug(study.title)}-agent-runs-${stamp}.atif.jsonl`, atif, 'application/x-ndjson')}><DownloadIcon />Agent runs (ATIF)</Button>
+            )}
             <Button size="sm" variant="outline"
               onClick={() => doExport('json')} disabled={rows.length === 0}><DownloadIcon />JSON</Button>
             <Button size="sm"

@@ -150,8 +150,37 @@ function adjustSettings(target, body, message) {
   return true;
 }
 
+/**
+ * A practice agent's messages in the provider's own form. Ollama matches a result to
+ * its call by the tool's name and takes arguments as an object; OpenAI-compatible
+ * servers match by id and take them as JSON text.
+ */
+function toolMessages(target, messages) {
+  const ollama = target.kind === 'ollama';
+  const names = new Map();
+  return messages.map((m) => {
+    if (m.role === 'tool') {
+      return ollama
+        ? { role: 'tool', tool_name: names.get(m.callId), content: m.content }
+        : { role: 'tool', tool_call_id: m.callId, content: m.content };
+    }
+    if (m.role !== 'assistant' || !m.calls || m.calls.length === 0) return { role: m.role, content: m.content };
+    m.calls.forEach((c) => names.set(c.id, c.name));
+    return {
+      role: 'assistant',
+      content: m.content,
+      tool_calls: m.calls.map((c) => (ollama
+        ? { function: { name: c.name, arguments: c.args } }
+        : { id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })),
+    };
+  });
+}
+
+// Tools and a run's results are long; Ollama drops the start of what doesn't fit.
+const AGENT_CONTEXT_TOKENS = 16384;
+
 /** `messages` must start with the (single) system message; see relayHelpers.ensureSystemMessage. */
-function buildChatRequest(target, messages, decoding, { stream }) {
+function buildChatRequest(target, messages, decoding, { stream, tools = null }) {
   const systemText = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const turns = messages.filter((m) => m.role !== 'system');
   const headers = headersFor(target);
@@ -169,7 +198,11 @@ function buildChatRequest(target, messages, decoding, { stream }) {
         model: target.model, messages, stream,
         // Some models write a long hidden "thinking" part first unless told not to.
         ...(target.noThinking && !omit.has('think') ? { think: false } : {}),
-        options: { temperature: decoding.temperature, num_predict: decoding.maxTokens, ...(topP !== undefined ? { top_p: topP } : {}) },
+        options: {
+          temperature: decoding.temperature, num_predict: decoding.maxTokens, ...(topP !== undefined ? { top_p: topP } : {}),
+          ...(tools ? { num_ctx: AGENT_CONTEXT_TOKENS } : {}),
+        },
+        ...(tools ? { tools } : {}),
       },
     };
   }
@@ -180,6 +213,7 @@ function buildChatRequest(target, messages, decoding, { stream }) {
         url: `${target.baseUrl}/chat/completions`, headers,
         body: {
           model: target.model, messages, ...sampling, [tokenField]: decoding.maxTokens, ...(stream ? { stream: true } : {}),
+          ...(tools ? { tools } : {}),
         },
       };
     case 'anthropic':
@@ -254,9 +288,9 @@ async function providerMessage(err) {
 }
 
 /** POST a chat request, leaving out settings the model turns out not to accept. */
-async function postChat(target, messages, decoding, { stream, ...options }) {
+async function postChat(target, messages, decoding, { stream, tools = null, ...options }) {
   for (let attempt = 0; ; attempt += 1) {
-    const req = buildChatRequest(target, messages, decoding, { stream });
+    const req = buildChatRequest(target, messages, decoding, { stream, tools });
     try {
       return await http.post(req.url, req.body, { headers: req.headers, ...options });
     } catch (err) {
@@ -271,6 +305,38 @@ async function postChat(target, messages, decoding, { stream, ...options }) {
 async function chatOnce(target, messages, decoding, { signal, timeoutMs }) {
   const res = await postChat(target, messages, decoding, { stream: false, signal, timeout: timeoutMs });
   return readReply(target, res.data);
+}
+
+/** A call's arguments as an object, or null when the model's text for them can't be read. */
+function readArguments(raw) {
+  let value = raw;
+  if (typeof raw === 'string') {
+    try { value = raw.trim() ? JSON.parse(raw) : {}; } catch (_) { return null; }
+  }
+  if (value === undefined || value === null) return {};
+  return typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+/** Ask a model that can use tools (Ollama or OpenAI-compatible) for its next turn. */
+async function agentReply(target, messages, tools, decoding, { signal, timeoutMs }) {
+  let res;
+  try {
+    res = await postChat(target, toolMessages(target, messages), decoding, {
+      stream: false, tools: tools.map((t) => ({ type: 'function', function: t })), signal, timeout: timeoutMs,
+    });
+  } catch (err) {
+    if (/tool/i.test(err.providerMessage || '')) {
+      throw new RelayError(400, `The model "${target.model}" can't use tools, so it can't run as an agent. Choose a model that can.`);
+    }
+    throw err;
+  }
+  const message = target.kind === 'ollama' ? res.data && res.data.message : res.data && res.data.choices && res.data.choices[0] && res.data.choices[0].message;
+  if (!message || typeof message !== 'object') throw new RelayError(502, 'Unexpected response from the model provider.');
+  const calls = (Array.isArray(message.tool_calls) ? message.tool_calls : []).filter((c) => c && c.function);
+  return {
+    text: typeof message.content === 'string' ? message.content : '',
+    calls: calls.map((c) => ({ name: String(c.function.name || ''), args: readArguments(c.function.arguments) })),
+  };
 }
 
 /**
@@ -366,6 +432,7 @@ module.exports = {
   checkModelId,
   canStream,
   chatOnce,
+  agentReply,
   omittedSettings,
   chatStream,
   pumpLines,

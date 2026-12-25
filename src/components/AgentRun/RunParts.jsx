@@ -46,6 +46,8 @@ export function StepOriginal({ step }) {
 /** @param {{step:object, number:number, showEffect:boolean, marked?:boolean, action?:React.ReactNode, children?:React.ReactNode}} props */
 export function StepCard({ step, number, showEffect, marked = false, action = null, children }) {
   const [open, setOpen] = useState(false);
+  // A message is its own original, so its words are shown as they are.
+  const message = (step.kind === 'say' || step.kind === 'person') && step.detail.length === 1 ? step.detail[0].text : null;
   return (
     <Card className={cn('flex gap-3 p-4 sm:gap-4 sm:p-5', marked && 'border-primary')}>
       <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold">{number}</span>
@@ -54,11 +56,12 @@ export function StepCard({ step, number, showEffect, marked = false, action = nu
           <h3 className="break-words text-base font-semibold leading-8">
             <span className="sr-only">Step {number}: </span>{step.title}
           </h3>
+          {message && <p className="whitespace-pre-wrap break-words text-[0.95rem]">{message}</p>}
           {showEffect && step.effect && <p className="break-words text-[0.95rem] text-foreground/90">{step.effect}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {action}
-          <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide the original' : 'Show the original'}</Button>
+          {!message && <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide the original' : 'Show the original'}</Button>}
         </div>
         {open && <StepOriginal step={step} />}
         {children}

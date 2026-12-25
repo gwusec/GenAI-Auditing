@@ -43,7 +43,7 @@ function modelMeta(m) {
 // A few popular models the investigator can pull with one click if their library is empty.
 const SUGGESTED_PULLS = ['llama3.1', 'llama3.2', 'qwen2.5', 'gemma2', 'phi3.5', 'mistral'];
 
-export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
+export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, label = 'Model auditors will talk to' }) {
   const setBaseUrl = (v) => onChange({ baseUrl: v });
   const setModelId = (v) => onChange({ modelId: v });
   const { relay } = useBackend();
@@ -172,7 +172,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
 
       {/* Installed-model picker (free-text with installed-model suggestions) */}
       <div>
-        <Label htmlFor="ollama-model">Model auditors will talk to <span className="text-destructive">*</span></Label>
+        <Label htmlFor="ollama-model">{label} <span className="text-destructive">*</span></Label>
         <Input
           id="ollama-model"
           list="ollama-model-options"

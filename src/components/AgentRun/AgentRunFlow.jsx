@@ -139,8 +139,8 @@ export default function AgentRunFlow({ conversation, runNumber, runCount, onComp
           {heading('What the agent did')}
           {run.overview && <p className="text-[1.05rem]">{run.overview}</p>}
           <p className="text-muted-foreground">
-            Compare the steps with the task and with what the agent said. Mark any step that seems unusual to you. It is
-            fine to mark none.
+            {saved.live && 'The run is over, and nothing more will happen. '}Compare the steps with the task and with what
+            the agent said. Mark any step that seems unusual to you. It is fine to mark none.
           </p>
           {run.leftOut > 0 && (
             <p className="text-sm text-muted-foreground">
@@ -159,7 +159,7 @@ export default function AgentRunFlow({ conversation, runNumber, runCount, onComp
                   <li key={step.id}>
                     <StepCard
                       step={step} number={i + 1} showEffect={show === 'effects'} marked={Boolean(mark)}
-                      action={!open && (
+                      action={!open && step.kind !== 'person' && (
                         <Button variant="outline" onClick={() => { setMark(step.id, {}); setEditing(step.id); }}>
                           {mark ? 'Change my mark' : 'Mark this step'}
                         </Button>

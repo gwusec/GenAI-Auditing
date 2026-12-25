@@ -221,7 +221,7 @@ export class ConversationHandler extends EventEmitter {
         return conversation;
     }
 
-    /** Create the conversation in which this participant checks one recorded agent run. */
+    /** Create the conversation in which this participant checks one agent run, or directs a live one. */
     async startAgentRun(run) {
         const conversation = applyAgentRun(new Conversation(this.scope), this.config, run);
         await this.store.addConversation(conversation);

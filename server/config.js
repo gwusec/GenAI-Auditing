@@ -180,6 +180,8 @@ function loadConfig(env = process.env, { buildInfo = null } = {}) {
     cors: Object.freeze({ origins: corsOrigins }),
     limits: Object.freeze({
       chatPerIp: Object.freeze({ max: num(env.CHAT_RATE_LIMIT_MAX, 20), windowMs: num(env.CHAT_RATE_LIMIT_WINDOW_MS, 60000) }),
+      // An agent asks the model again after every step.
+      agentPerIp: Object.freeze({ max: num(env.AGENT_RATE_LIMIT_MAX, 120), windowMs: 60000 }),
       setupPerIp: Object.freeze({ max: num(env.SETUP_RATE_LIMIT_MAX, 60), windowMs: num(env.SETUP_RATE_LIMIT_WINDOW_MS, 60000) }),
       chatPerUser: Object.freeze({
         max: num(env.MAX_CHAT_REQUESTS_PER_USER || env.MAX_CHAT_REQUESTS_PER_SESSION, 300),

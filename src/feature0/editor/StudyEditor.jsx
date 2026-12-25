@@ -41,7 +41,7 @@ const snapshot = (study) => ({
 
 const STUDY_KINDS = [
   { id: 'chat', label: 'A chatbot', help: 'Auditors chat with a model, then report what was wrong.' },
-  { id: 'agent', label: 'An AI agent', help: 'Auditors go through what an agent did, step by step, in a run you recorded.' },
+  { id: 'agent', label: 'An AI agent', help: 'Auditors go through what an agent did, step by step, in a run you recorded or as it happens.' },
 ];
 
 function SectionFooter({ sections, index, onGo }) {
@@ -121,7 +121,7 @@ export default function StudyEditor({ studyId, section = 'details' }) {
     const { agent, ...chat } = draft.config;
     if (kind === (agent ? 'agent' : 'chat')) return;
     if (kind === 'chat') {
-      if ((agent.runs.length > 0 || check) && !window.confirm('This takes the imported runs out of the study. Continue?')) return;
+      if ((agent.runs?.length > 0 || check) && !window.confirm('This takes the imported runs out of the study. Continue?')) return;
       setCheck(null);
       setConfig(() => chat);
       return;
@@ -249,7 +249,7 @@ export default function StudyEditor({ studyId, section = 'details' }) {
             </FieldGroup>
           )}
           {current === 'agent' && <AgentSection draft={draft.config} setDraft={setConfig} check={check} setCheck={setCheck} />}
-          {current === 'model' && <ModelSection draft={draft.config} setDraft={setConfig} />}
+          {current === 'model' && <ModelSection draft={draft.config} setDraft={setConfig} agent={Boolean(draft.config.agent)} />}
           {current === 'conversation' && <ConversationSection draft={draft.config} setDraft={setConfig} />}
           {current === 'audit' && <AuditToggles draft={draft.config} setDraft={setConfig} onEditQuestionnaire={() => go('questionnaire')} />}
           {current === 'questionnaire' && <QuestionnaireSection draft={draft.config} setDraft={setConfig} studyId={study.id} />}

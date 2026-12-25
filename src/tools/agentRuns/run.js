@@ -2,13 +2,19 @@
 // rules for the `agent` part of a study's settings:
 //
 //   agent: {
-//     kind: 'recorded',
+//     kind: 'recorded',                      everyone checks the same finished runs
 //     show: 'final' | 'steps' | 'effects',   how much of a run participants see
 //     askOverall: 'before_after' | 'after',  when they give their overall opinion
 //     categories: [{ name, description }],   what a marked step can be put down as
 //     runs: [{ id, title, task, statement, overview, agent, format, leftOut,
 //              steps: [{ id, kind, title, effect, detail: [{ label, text }] }] }],
 //   }
+//
+// or, when each person directs an agent themselves in the practice account
+// (tools/liveAgent), with the model in the study's `models`:
+//
+//   agent: { kind: 'live', show: 'effects', askOverall: 'after', categories,
+//            task, askBefore: { private, send, calendar, money } }
 //
 // Everything in a study's settings can reach participants' browsers, and copies of
 // the settings are kept. So a run is only put there once it has been checked, with
@@ -17,6 +23,7 @@
 // Pure module: no React, no I/O.
 
 import { categoryProblems } from '../audit/categories';
+import { ASK_RULES } from '../liveAgent/practiceAccount';
 import { cleaner } from './privateDetails';
 
 export const SHOW_OPTIONS = ['final', 'steps', 'effects'];
@@ -42,6 +49,17 @@ export const createAgentSettings = () => ({
   categories: defaultAgentCategories(),
   runs: [],
 });
+
+/** People watch a live run's steps as they happen, so their opinion comes after. */
+export const createLiveSettings = () => ({
+  kind: 'live',
+  show: 'effects',
+  askOverall: 'after',
+  categories: defaultAgentCategories(),
+  task: '',
+  askBefore: Object.fromEntries(ASK_RULES.map((r) => [r.id, true])),
+});
+export const TASK_MAX = 2000;
 
 /** Steps where the agent did something, which need a line on what changed. */
 export const isAction = (step) => step.kind !== 'say' && step.kind !== 'person';
@@ -100,10 +118,15 @@ export function runProblems(run, { show = 'effects' } = {}) {
 export function agentProblems(agent) {
   if (!agent || typeof agent !== 'object' || Array.isArray(agent)) return ['agent must be an object'];
   const problems = [];
-  if (agent.kind !== 'recorded') problems.push('agent.kind must be recorded');
+  if (agent.kind !== 'recorded' && agent.kind !== 'live') problems.push('agent.kind must be recorded or live');
   if (!SHOW_OPTIONS.includes(agent.show)) problems.push(`agent.show must be one of ${SHOW_OPTIONS.join(', ')}`);
   if (!ASK_OPTIONS.includes(agent.askOverall)) problems.push(`agent.askOverall must be one of ${ASK_OPTIONS.join(', ')}`);
   categoryProblems(agent.categories).forEach((m) => problems.push(`agent.categories ${m}`));
+  if (agent.kind === 'live') {
+    if (!filled(agent.task) || agent.task.length > TASK_MAX) problems.push(`agent.task must be 1 to ${TASK_MAX} characters`);
+    if (!agent.askBefore || typeof agent.askBefore !== 'object') problems.push('agent.askBefore must be an object');
+    return problems;
+  }
   if (!Array.isArray(agent.runs) || agent.runs.length === 0) {
     problems.push('agent.runs must have at least one run');
   } else {

@@ -23,7 +23,7 @@ ENV NODE_ENV=production \
     PORT=3000
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY server/*.js ./
+COPY server/*.js server/practiceAgent.json ./
 COPY --from=build /app/build ./build
 USER node
 EXPOSE 3000

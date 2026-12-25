@@ -5,6 +5,7 @@
 
 import { validateStudyConfig, PROVIDER_META } from '../../tools/studyConfig';
 import { countQuestions } from '../../tools/audit/questionnaire';
+import { ASK_RULES } from '../../tools/liveAgent/practiceAccount';
 
 /** The editor's menu groups, in order. */
 export const EDITOR_GROUPS = [
@@ -28,14 +29,20 @@ export const EDITOR_SECTIONS = [
 ];
 
 // A study of agent runs has no chatbot, so these replace the chat's own sections.
+// A live agent does have a model.
 const CHAT_SECTIONS = ['model', 'conversation', 'audit'];
 const AGENT_SECTION = { id: 'agent', label: 'Agent runs', group: 'setup', help: 'The runs auditors check, and what they are shown and asked.' };
+
+const LIVE_SECTION = { ...AGENT_SECTION, label: 'Live agent', help: 'What auditors ask the agent to do, and when it has to ask them first.' };
+const AGENT_MODEL_SECTION = { ...EDITOR_SECTIONS.find((s) => s.id === 'model'), help: 'The model that runs the agent.' };
 
 /** The sections this study needs. */
 export function sectionsFor(config) {
   if (!config?.agent) return EDITOR_SECTIONS;
   const rest = EDITOR_SECTIONS.filter((s) => !CHAT_SECTIONS.includes(s.id));
-  return [rest[0], AGENT_SECTION, ...rest.slice(1)];
+  return config.agent.kind === 'live'
+    ? [rest[0], LIVE_SECTION, AGENT_MODEL_SECTION, ...rest.slice(1)]
+    : [rest[0], AGENT_SECTION, ...rest.slice(1)];
 }
 
 export const SHOW_LABELS = { final: 'Final answer only', steps: 'Steps', effects: 'Steps, with what each one changed' };
@@ -61,11 +68,13 @@ export function sectionOf(message) {
 // editor shows the same problem in the words its form uses. Unknown messages
 // fall through unchanged.
 const PLAIN_ISSUES = [
-  [/^agent\.runs must have/, 'Import at least one run.'],
+  [/^agent\.runs must have/, 'Import or record at least one run.'],
   [/^agent\.runs\[(\d+)\] (.+)$/, (m) => `Run ${Number(m[1]) + 1} ${m[2]}.`],
+  [/^agent\.task/, 'Write the task for the agent.'],
   [/^agent\.categories/, 'Give each problem category its own short name.'],
   [/^models\[\d+\]\.modelId/, 'Choose the model auditors will talk to.'],
   [/^models\[\d+\]\.baseUrl .*for (.+)$/, (m) => `Choose the ${m[1]} server.`],
+  [/^models\[\d+\]\.provider can't run/, 'Live agents work with Ollama, vLLM and OpenAI models. Choose one of these.'],
   [/^models\[\d+\]\.provider/, 'Choose where the model is hosted.'],
   [/^models\[\d+\]\.decoding\.temperature/, 'Creativity (temperature) must be 0 or more.'],
   [/^models\[\d+\]\.decoding\.topP/, 'top_p must be more than 0 and at most 1.'],
@@ -110,7 +119,7 @@ export function studyIssues(draft, relayConfig = null) {
 
   const model = (draft.config.models || [])[0];
   const meta = (model && PROVIDER_META[model.provider]) || {};
-  if (relayConfig && model && !draft.config.agent) {
+  if (relayConfig && model && issues.model) {
     const allowed = { ollama: relayConfig.ollamaServers, vllm: relayConfig.vllmServers }[model.provider];
     if (Array.isArray(allowed) && normUrl(model.baseUrl) && !allowed.includes(normUrl(model.baseUrl))) {
       const name = String(meta.label || model.provider).replace(/\s*\(.*\)$/, '');
@@ -183,12 +192,18 @@ export function summarizeStudy(draft) {
   ];
 
   const runs = c.agent?.runs || [];
+  const live = c.agent?.kind === 'live';
+  const asksBefore = ASK_RULES.filter((r) => c.agent?.askBefore?.[r.id]).map((r) => r.label.toLowerCase());
   const blocks = [
     { section: 'details', label: label('details'), rows: [
       ['Title', draft.title.trim() || 'Untitled'],
       ['Description', draft.description.trim() ? clip(draft.description) : 'None'],
     ] },
-    { section: 'agent', label: label('agent'), rows: !c.agent ? [] : [
+    { section: 'agent', label: label('agent'), rows: !c.agent ? [] : live ? [
+      ['Task', clip(c.agent.task) || 'Not written'],
+      ['Asks before it', asksBefore.join(', ') || 'Never asks'],
+      ['Problem categories', (c.agent.categories || []).map((x) => x.name).join(', ') || 'None'],
+    ] : [
       ['Recorded runs', runs.length ? runs.map((r, i) => `${i + 1}. ${r.title} (${plural(r.steps.length, 'step')})`).join(' · ') : 'None yet'],
       ['Auditors see', SHOW_LABELS[c.agent.show] || '?'],
       ...(c.agent.show === 'final' ? [] : [

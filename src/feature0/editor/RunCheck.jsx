@@ -17,14 +17,15 @@ import { FieldGroup } from './StudyConfigSections';
 /**
  * The state of a check. The editor holds it, so moving between sections keeps it.
  * @param {object} run a draft from readRunFile, or a run already in the study
- * @param {{again?: boolean}} [options] again: it was checked before
+ * @param {{again?: boolean, madeUp?: boolean}} [options] again: it was checked before;
+ *   madeUp: it was recorded in the practice account, where every detail is invented
  */
-export function startCheck(run, { again = false } = {}) {
+export function startCheck(run, { again = false, madeUp = false } = {}) {
   return {
     run,
     again,
     // What was left in a checked run was left there on purpose.
-    details: findPrivateDetails(run).map((d) => (again ? { ...d, action: 'keep' } : d)),
+    details: findPrivateDetails(run).map((d) => (again || madeUp ? { ...d, action: 'keep' } : d)),
     checked: again ? run.steps.map((s) => s.id) : [],
     leftOut: [],
   };

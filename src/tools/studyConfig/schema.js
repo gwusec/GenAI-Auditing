@@ -43,6 +43,9 @@ export const PROVIDERS = Object.keys(PROVIDER_META);
 // commercial cloud providers (LayAuditConfig.commercialConnectors, from
 // REACT_APP_COMMERCIAL_CONNECTORS).
 export const PUBLIC_PROVIDERS = ['ollama', 'webllm'];
+/** The providers whose models can run as a live agent (server/agentTurn.js). */
+export const AGENT_PROVIDERS = ['ollama', 'vllm', 'openai'];
+
 /** @param {boolean} commercialConnectors from LayAuditConfig */
 export function availableProviders(commercialConnectors = false) {
   return commercialConnectors ? PROVIDERS : PUBLIC_PROVIDERS;
@@ -359,9 +362,13 @@ export function validateStudyConfig(config) {
   }
 
   // agent (optional). Such a study has no chat, so its chat settings are never used
-  // and can't stop it from opening.
+  // and can't stop it from opening. A live agent does need the model.
   if (config.agent != null) {
-    const kept = errors.filter((m) => !CHAT_ONLY_PROBLEM.test(m));
+    const live = config.agent.kind === 'live';
+    const kept = errors.filter((m) => !CHAT_ONLY_PROBLEM.test(m) || (live && m.startsWith('models')));
+    if (live && !AGENT_PROVIDERS.includes(config.models?.[0]?.provider)) {
+      kept.push(`models[0].provider can't run a live agent (use ${AGENT_PROVIDERS.join(', ')})`);
+    }
     errors.length = 0;
     errors.push(...kept, ...agentProblems(config.agent));
   }

@@ -8,6 +8,7 @@ export {
   PROVIDER_META,
   PUBLIC_PROVIDERS,
   availableProviders,
+  AGENT_PROVIDERS,
   REACTION_TYPES,
   LIFECYCLE_STATES,
   createDefaultStudyConfig,

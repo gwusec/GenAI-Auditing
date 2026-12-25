@@ -19,14 +19,16 @@ function relayForConfig(config) {
   const cfg = config || {};
   const model = (Array.isArray(cfg.models) && cfg.models[0]) || DEFAULT_MODEL;
   const control = cfg.conversationControl || {};
-  const seed = (control.mode || 'seed_prompt') === 'seed_prompt' ? String(control.seedPrompt || '').trim() : '';
+  // An agent has no chat to start.
+  const seed = !cfg.agent && (control.mode || 'seed_prompt') === 'seed_prompt' ? String(control.seedPrompt || '').trim() : '';
   const systemPrompt = [String(model.systemPrompt || '').trim(), seed].filter(Boolean).join('\n\n');
   const decoding = { ...DEFAULT_DECODING, ...(model.decoding || {}) };
-  if (model.provider === 'webllm') return { backend: 'webllm' };
+  const agent = cfg.agent ? { agent: cfg.agent.kind } : {};
+  if (model.provider === 'webllm') return { backend: 'webllm', ...agent };
   if (model.provider === 'ollama') {
-    return { backend: 'ollama', ollamaUrl: model.baseUrl, ollamaModel: model.modelId, decoding, systemPrompt };
+    return { backend: 'ollama', ollamaUrl: model.baseUrl, ollamaModel: model.modelId, decoding, systemPrompt, ...agent };
   }
-  return { backend: 'api', provider: model.provider, model: model.modelId, baseUrl: model.baseUrl, decoding, systemPrompt };
+  return { backend: 'api', provider: model.provider, model: model.modelId, baseUrl: model.baseUrl, decoding, systemPrompt, ...agent };
 }
 
 /** @returns {{relayFor: (studyId: string, userId: string) => Promise<object>}|null} null without a service-role key */

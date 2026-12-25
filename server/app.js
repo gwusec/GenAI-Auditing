@@ -11,6 +11,7 @@ const { resolveDecoding, ensureSystemMessage, createRateCeiling } = require('./r
 const { createAuthVerifier, requireUser } = require('./auth');
 const { securityHeaders, corsDelegate } = require('./security');
 const { createStudyLookup, isStudyId } = require('./studies');
+const { agentTurn, checkAgentMessages } = require('./agentTurn');
 const {
   RelayError, resolveTarget, pickOllamaServer, checkModelId, canStream, chatOnce, chatStream, omittedSettings,
   pumpLines, listOllamaModels, listOpenAiModels, startOllamaPull,
@@ -165,6 +166,7 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
   const signedIn = requireUser(verifier, { allowAnonymous: true });
   const investigator = requireUser(verifier, { allowAnonymous: false });
   const chatPerIp = rateLimit(config.limits.chatPerIp, (req) => req.ip, 'Too many chat requests, please try again shortly.');
+  const agentPerIp = rateLimit(config.limits.agentPerIp, (req) => req.ip, 'Too many requests, please try again shortly.');
   const setupPerIp = rateLimit(config.limits.setupPerIp, (req) => req.ip, 'Too many requests, please try again shortly.');
   const chatPerUser = rateLimit(config.limits.chatPerUser, (req) => (req.user ? req.user.id : null),
     'Session request limit reached. If you believe this is an error, contact the researcher.');
@@ -185,7 +187,7 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
   // A public site that only offers the demo: nothing here takes a model, a server
   // or instructions from the browser.
   if (config.demoOnly) {
-    app.all(['/chat', '/api/relay-config', '/api/models', '/api/ollama/*'], (req, res) => (
+    app.all(['/chat', '/api/agent', '/api/relay-config', '/api/models', '/api/ollama/*'], (req, res) => (
       res.status(403).json({ statusCode: 403, error: 'This site only offers the demo.' })
     ));
   }
@@ -256,11 +258,42 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
     let target;
     try {
       relay = await relayForRequest(req.body, req.user);
+      if (studies && isStudyId(req.body.studyId) && relay.agent) throw new RelayError(403, 'This study has no chat.');
       target = resolveTarget(relay, config);
     } catch (err) { return sendFailure(res, describeFailure(err)); }
 
     const decoding = resolveDecoding(relay, { maxTokensCap: config.limits.maxTokensCap });
     return reply(res, { target, messages, systemPrompt: relay.systemPrompt, decoding, stream });
+  }));
+
+  // One turn of a live agent in the practice account: { messages, relay, studyId } ->
+  // { text, calls }. The browser carries out the calls and sends the results back.
+  app.post('/api/agent', agentPerIp, signedIn, chatPerUser, route(async (req, res) => {
+    const { messages, studyId } = req.body || {};
+    const problem = checkAgentMessages(messages, config.limits.maxMessages);
+    if (problem) return res.status(400).json({ statusCode: 400, error: problem });
+
+    let target;
+    const guard = createGuard(res, config.requestTimeoutMs);
+    try {
+      const relay = await relayForRequest(req.body, req.user);
+      if (studies && isStudyId(studyId) && relay.agent !== 'live') throw new RelayError(403, 'This study has no live agent.');
+      target = resolveTarget(relay, config);
+      const turn = await agentTurn(target, messages, {
+        instructions: relay.systemPrompt,
+        decoding: resolveDecoding(relay, { maxTokensCap: config.limits.maxTokensCap }),
+        signal: guard.signal,
+        timeoutMs: config.requestTimeoutMs,
+      });
+      return res.json(turn);
+    } catch (err) {
+      if (guard.reason() === 'client-gone') return undefined;
+      const failure = describeFailure(err, { reason: guard.reason(), target });
+      if (failure.status >= 500) console.error('[relay] agent turn failed:', err.code || err.message);
+      return sendFailure(res, failure);
+    } finally {
+      guard.dispose();
+    }
   }));
 
   // --- The public demo's live chat ----------------------------------------------

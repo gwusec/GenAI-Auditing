@@ -104,7 +104,8 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
   }
 
   const { limits } = cfg;
-  // In a study of agent runs, everyone checks every run, one conversation each.
+  // In a study of recorded agent runs, everyone checks every run, one conversation
+  // each. With a live agent, each person directs one run.
   const agent = cfg.agent ?? null;
   const n = agent ? Math.max(1, agent.runs?.length || 0) : limits.conversationsPerAuditor;
   const model = cfg.models[0];
@@ -137,7 +138,8 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
     // model is framed on every turn without injecting a visible conversation turn.
     llmRelay: {
       ...modelToRelay(model),
-      systemPrompt: effectiveSystemPrompt(model, cfg.conversationControl),
+      // An agent has no chat to start, so no seed either.
+      systemPrompt: effectiveSystemPrompt(model, agent ? null : cfg.conversationControl),
       // The relay looks up the model and instructions itself.
       ...(relayRunsModel ? { fromStudy: true } : {}),
     },

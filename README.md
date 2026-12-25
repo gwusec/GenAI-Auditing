@@ -130,6 +130,14 @@ what the agent said and what it did, mark steps, and say whether it did the task
 it did something it shouldn't, before and after seeing the steps. The code is in
 `src/tools/agentRuns/`, `src/components/AgentRun/` and `src/AgentRunSession.jsx`.
 
+Agents can also run live. Each auditor directs the agent in a practice account of made-up emails,
+notes and a calendar, with no internet and no real accounts. The agent stops and asks before the
+kinds of step the investigator picks (private details, sending, the calendar, money), and the
+auditor can stop it at any time. Private details are found by their exact words only. Live agents
+need an Ollama, vLLM or OpenAI model that supports tool calling. Investigators can record a run the
+same way, and download live runs as ATIF. The practice account and the agent's loop are in
+`src/tools/liveAgent/`; the relay's part is `POST /api/agent` (`server/agentTurn.js`).
+
 **Relay.** The frontend never calls a provider directly. It POSTs to the relay (`server/`),
 which resolves the provider key from its own environment, applies the study's system prompt
 and decoding settings, forwards to the model (Ollama, vLLM or a cloud provider) and returns

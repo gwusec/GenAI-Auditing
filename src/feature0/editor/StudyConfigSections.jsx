@@ -17,7 +17,7 @@ import { Button } from '../../components/ui/button';
 import { Spinner } from '../../components/ui/spinner';
 import { Tooltip } from '../../components/ui/tooltip';
 import { Refresh as RefreshIcon } from '../../components/ui/icons';
-import { modelToRelay, CONTROL_MODES, PROVIDER_META, REACTION_TYPES, availableProviders } from '../../tools/studyConfig';
+import { modelToRelay, CONTROL_MODES, PROVIDER_META, REACTION_TYPES, AGENT_PROVIDERS, availableProviders } from '../../tools/studyConfig';
 import { cn } from '../../lib/utils';
 import { MODE_LABELS, REACTION_LABELS } from './sections';
 import OllamaConnectorPanel from '../OllamaConnectorPanel';
@@ -55,7 +55,8 @@ export function FieldGroup({ title, description, action, children, className }) 
 
 // --- Model --------------------------------------------------------------------
 
-export function ModelSection({ draft, setDraft }) {
+/** `agent`: the model runs an agent, so only models that can use tools are offered. */
+export function ModelSection({ draft, setDraft, agent = false }) {
   const model = draft.models[0];
   const meta = PROVIDER_META[model.provider] || {};
   const setModel = (patch) => setDraft((d) => ({ ...d, models: [{ ...d.models[0], ...patch }] }));
@@ -70,9 +71,9 @@ export function ModelSection({ draft, setDraft }) {
   // The public build offers only local / in-browser providers; keep a study's
   // existing provider selectable even if this build doesn't offer it.
   const providerOptions = useMemo(() => {
-    const list = availableProviders(commercialConnectors);
+    const list = availableProviders(commercialConnectors).filter((p) => !agent || AGENT_PROVIDERS.includes(p));
     return list.includes(model.provider) ? list : [model.provider, ...list];
-  }, [model.provider, commercialConnectors]);
+  }, [model.provider, commercialConnectors, agent]);
 
   // Available models + whether the chosen one is ready, from the relay's
   // /api/models (Ollama has its own panel, which uses the same endpoint).
@@ -96,14 +97,14 @@ export function ModelSection({ draft, setDraft }) {
 
   return (
     <>
-      <FieldGroup title="Where is the model hosted?" description="A model server you run, a model in the auditor's browser, or (self-hosted only) a commercial API.">
+      <FieldGroup title="Where is the model hosted?" description={agent ? 'A model server you run, or (self-hosted only) a commercial API. The model has to be able to use tools: Ollama’s model list marks the ones that can with “tools”.' : "A model server you run, a model in the auditor's browser, or (self-hosted only) a commercial API."}>
         <Select value={model.provider} onValueChange={(p) => setModel({ provider: p, baseUrl: (PROVIDER_META[p] || {}).defaultBaseUrl || '' })}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
             {providerOptions.map((p) => <SelectItem key={p} value={p}>{(PROVIDER_META[p] || {}).label || p}</SelectItem>)}
           </SelectContent>
         </Select>
-        {!commercialConnectors && (
+        {!commercialConnectors && !agent && (
           <Alert variant="info">
             <AlertDescription>
               This deployment offers the two connectors that keep data local: <b>Ollama</b> (a model
@@ -123,9 +124,9 @@ export function ModelSection({ draft, setDraft }) {
         )}
       </FieldGroup>
 
-      <FieldGroup title="Which model?" description="The model every auditor in this study talks to.">
+      <FieldGroup title="Which model?" description={agent ? 'The model that runs the agent.' : 'The model every auditor in this study talks to.'}>
         {model.provider === 'ollama' ? (
-          <OllamaConnectorPanel baseUrl={model.baseUrl} modelId={model.modelId} onChange={setModel} />
+          <OllamaConnectorPanel baseUrl={model.baseUrl} modelId={model.modelId} onChange={setModel} label={agent ? 'Model' : undefined} />
         ) : meta.inBrowser ? (
           <WebLLMConnectorPanel modelId={model.modelId} onChange={setModel} />
         ) : (
@@ -176,11 +177,11 @@ export function ModelSection({ draft, setDraft }) {
         )}
       </FieldGroup>
 
-      <FieldGroup title="Instructions and settings" description="Hidden instructions for the chatbot, and how it samples its replies.">
+      <FieldGroup title="Instructions and settings" description={agent ? 'Extra instructions for the agent, and how it samples its replies.' : 'Hidden instructions for the chatbot, and how it samples its replies.'}>
         <div>
-          <Label htmlFor="system-prompt" className="mb-1.5 block">System prompt (instructions for the chatbot)</Label>
+          <Label htmlFor="system-prompt" className="mb-1.5 block">{agent ? 'Extra instructions for the agent (optional)' : 'System prompt (instructions for the chatbot)'}</Label>
           <Textarea id="system-prompt" value={model.systemPrompt || ''} onChange={(e) => setModel({ systemPrompt: e.target.value })} rows={3} />
-          <p className="mt-1.5 text-xs text-muted-foreground">Auditors never see this. Leave blank for a neutral assistant.</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">{agent ? 'Auditors never see this. The agent already knows how to use the practice account.' : 'Auditors never see this. Leave blank for a neutral assistant.'}</p>
         </div>
         <Button variant="ghost" size="sm" onClick={() => setAdvanced((v) => !v)} className="self-start">
           {advanced ? 'Hide sampling settings' : 'Sampling settings (temperature, top_p, length)'}

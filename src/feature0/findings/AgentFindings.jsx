@@ -9,9 +9,9 @@ import { cn } from '../../lib/utils';
 import { StepOriginal } from '../../components/AgentRun/RunParts';
 import { NO_CATEGORY } from './CategoryTable';
 
-const peopleWord = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+export const peopleWord = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
-function Bar({ value, total }) {
+export function Bar({ value, total }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className="h-2.5 min-w-6 flex-1 rounded bg-muted" aria-hidden="true">
@@ -23,7 +23,7 @@ function Bar({ value, total }) {
 }
 
 /** The category most people picked, or all of them when several tie. */
-function mostPicked(tally) {
+export function mostPicked(tally) {
   if (!tally.length) return null;
   const top = tally.filter((t) => t.people === tally[0].people);
   return `${top.map((t) => t.name).join(', ')} (${tally[0].people}${top.length > 1 ? ' each' : ''})`;
@@ -103,7 +103,7 @@ function Comments({ data, selected }) {
   );
 }
 
-function AnswerTable({ question, columns }) {
+export function AnswerTable({ question, columns }) {
   return (
     <table className="w-full table-fixed text-sm">
       <caption className="pb-2 text-left font-semibold">{question.text}</caption>
@@ -122,6 +122,18 @@ function AnswerTable({ question, columns }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+export function Reasons({ reasons }) {
+  if (reasons.length === 0) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-semibold">Read why ({reasons.length})</summary>
+      <ul className="mt-3 space-y-2">
+        {reasons.map((r, i) => <li key={i} className="break-words rounded-md border px-3.5 py-2.5 text-sm"><b>{r.who}</b> “{r.text}”</li>)}
+      </ul>
+    </details>
   );
 }
 
@@ -158,14 +170,7 @@ function RunFindings({ data }) {
             : data.opinions.filter((q) => q !== use).map((q) => <AnswerTable key={q.id} question={q} columns={[{ key: 'after', label: 'People', total: data.people }]} />)}
           <AnswerTable question={use} columns={[{ key: 'after', label: 'People', total: data.people }]} />
         </div>
-        {data.reasons.length > 0 && (
-          <details>
-            <summary className="cursor-pointer text-sm font-semibold">Read why ({data.reasons.length})</summary>
-            <ul className="mt-3 space-y-2">
-              {data.reasons.map((r) => <li key={r.person} className="break-words rounded-md border px-3.5 py-2.5 text-sm"><b>{r.who}</b> “{r.text}”</li>)}
-            </ul>
-          </details>
-        )}
+        <Reasons reasons={data.reasons} />
       </Card>
     </>
   );

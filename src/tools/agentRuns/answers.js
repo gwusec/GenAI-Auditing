@@ -3,10 +3,12 @@
 //
 // The run is the conversation's opening event; the opinion they gave before seeing
 // the steps is an event too; everything else is saved with the audit (`audit.agent`).
+// A live run is put together from the events that followed (tools/liveAgent/liveRun).
 //
 // Pure module: no React, no I/O.
 
 import { CHAT_EVENT_TYPE } from '../models';
+import { readLiveRun } from '../liveAgent/liveRun';
 
 /** Asked before and after the steps, in the same words. */
 export const OVERALL_QUESTIONS = [
@@ -56,8 +58,10 @@ export function agentCheckOf(conversation) {
   if (!opening) return null;
   const first = eventOf(conversation, CHAT_EVENT_TYPE.AGENT_FIRST_ANSWERS);
   const { after, marks, missing } = conversation.audit?.agent || {};
+  const live = opening.data.kind === 'live' ? readLiveRun(conversation.chatEvents) : null;
   return {
     ...opening.data,
+    ...(live ? { run: live.run, live: { ended: live.ended, asked: live.asked, refused: live.refused } } : {}),
     before: first?.data ?? null,
     beforeAt: first?.timestamp ?? null,
     after: after || {},

@@ -16,6 +16,7 @@ import { buildAgentFindings } from '../../tools/findings/agentRuns';
 import { agentCheckOf } from '../../tools/agentRuns/answers';
 import useStudyData from '../useStudyData';
 import AgentFindings from './AgentFindings';
+import LiveFindings from './LiveFindings';
 import CategoryTable from './CategoryTable';
 import OpeningAgreement from './OpeningAgreement';
 import HighlightBrowser from './HighlightBrowser';
@@ -24,12 +25,12 @@ function Empty({ children }) {
   return <Card className="border-dashed p-8 text-center text-muted-foreground">{children}</Card>;
 }
 
-function agentHeadline({ people, peopleWhoMarked, runs }) {
+function agentHeadline({ people, peopleWhoMarked, runs, live }) {
   if (people === 0) return 'No findings yet';
   const participants = `${people} ${people === 1 ? 'participant' : 'participants'}`;
   // People who were shown only the final answer had no steps to mark.
-  if (runs.every((r) => r.peopleWhoSawSteps === 0)) return `${participants} checked the agent’s final answer`;
-  return `${peopleWhoMarked} of ${participants} marked something in ${runs.length === 1 ? 'the agent’s run' : 'an agent’s run'}`;
+  if (live.length === 0 && runs.every((r) => r.peopleWhoSawSteps === 0)) return `${participants} checked the agent’s final answer`;
+  return `${peopleWhoMarked} of ${participants} marked something in ${live.length > 0 && runs.length === 0 ? 'their live run' : runs.length === 1 ? 'the agent’s run' : 'an agent’s run'}`;
 }
 
 export default function StudyFindings({ studyId }) {
@@ -92,7 +93,8 @@ export default function StudyFindings({ studyId }) {
               )}
             </header>
 
-            {hasAgentFindings && <AgentFindings findings={agentFindings} />}
+            {agentFindings.runs.length > 0 && <AgentFindings findings={agentFindings} />}
+            {agentFindings.live.map((l) => <LiveFindings key={l.task} data={l} />)}
             {agentStudy && !hasAgentFindings && <Empty>Findings appear here once a participant finishes checking a run.</Empty>}
 
             {showChat && people === 0 && (
