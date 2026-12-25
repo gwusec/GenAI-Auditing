@@ -44,6 +44,7 @@ Run **every** file in `supabase/migrations/`, in order. The app needs all of the
 | `0004_append_chat_event.sql` | `append_chat_event`: adds one chat event at a time, so two tabs or a retry can't overwrite each other |
 | `0005_idempotent_session_progress.sql` | Session progress counted from completed conversations, so a repeated callback can't advance it twice |
 | `0006_data_integrity.sql` | Auditors change only their own conversations, only while the chat is open; `complete_conversation` saves the audit and locks the conversation in one step; config-hash columns; reactions can't be edited |
+| `0007_research_data.sql` | Sessions say whether they were a preview; `study_config_versions` keeps a copy of the settings behind each config hash; a retried chat event is stored once |
 
 Either way works:
 
@@ -55,7 +56,7 @@ Either way works:
   `DATABASE_URL` is the connection string from Project Settings → Database (hosted), or
   `postgresql://postgres:<POSTGRES_PASSWORD>@localhost:5432/postgres` (self-hosted).
 
-`0006` is safe to run again. In Studio's Table editor you should now see the tables above plus
+`0006` and `0007` are safe to run again. An existing deployment needs only the files it hasn't run yet. In Studio's Table editor you should now see the tables above plus
 `auditor_sessions`.
 
 ## 3. Sign-in settings

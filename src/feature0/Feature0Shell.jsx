@@ -276,13 +276,15 @@ function NotFound() {
 function ShellRoutes({ appProps = {} }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { user, activeStudyId, previewMode } = useFeature0();
+  const { user, activeStudyId, previewMode, session } = useFeature0();
   const isInvestigator = Boolean(user && !user.isAnonymous);
 
   // Old join links put the code on the start page: /?code=ABC -> /join?code=ABC.
   const legacyJoin = pathname === '/' && new URLSearchParams(search).has('code');
-  // An auditor with a study in progress on this device goes back to it.
-  const backToStudy = (pathname === '/' || pathname === '/join') && activeStudyId && user?.isAnonymous && !previewMode;
+  // An auditor with a study in progress on this device goes back to it. A finished
+  // one doesn't: the next person at this computer has to be able to join.
+  const backToStudy = (pathname === '/' || pathname === '/join') && activeStudyId && user?.isAnonymous
+    && !previewMode && session?.status !== 'complete';
   useEffect(() => {
     if (legacyJoin) navigate(`/join${search}`, { replace: true });
     else if (backToStudy) navigate(`/study/${activeStudyId}`, { replace: true });

@@ -4,6 +4,7 @@
 // RPC from 0002_auth_glue.sql so anonymous auditors can join.
 
 import { BaseStudyService } from './StudyService';
+import { isMissingSchema } from '../supabaseRows';
 
 const NEEDS_SETUP =
   'SupabaseStudyService is not configured. Set the Supabase URL and anon key and apply ' +
@@ -77,6 +78,21 @@ export class SupabaseStudyService extends BaseStudyService {
       .from('studies').update(allowed).eq('id', id).select().single();
     if (error) throw error;
     return mapStudy(data);
+  }
+
+  // Needs migration 0007. Without it, studies keep working and no copy is kept.
+  async saveConfigVersion(studyId, _asUserId, { configHash, config }) {
+    const { error } = await this._c().from('study_config_versions')
+      .upsert({ study_id: studyId, config_hash: configHash, config }, { onConflict: 'study_id,config_hash', ignoreDuplicates: true });
+    if (error && !isMissingSchema(error)) throw error;
+  }
+
+  async listConfigVersions(studyId) {
+    const { data, error } = await this._c().from('study_config_versions')
+      .select('*').eq('study_id', studyId).order('created_at', { ascending: true });
+    if (isMissingSchema(error)) return [];
+    if (error) throw error;
+    return (data || []).map((r) => ({ configHash: r.config_hash, config: r.config, savedAt: r.created_at }));
   }
 
   async addMember(studyId, _asUserId, userId, role) {

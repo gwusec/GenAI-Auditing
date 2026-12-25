@@ -44,7 +44,7 @@ beforeAll(async () => {
 afterAll(async () => { if (db) await db.close(); });
 
 test('every migration applies in order, and the latest one can be re-applied', async () => {
-  expect(MIGRATIONS.at(-1)).toBe('0006_data_integrity.sql');
+  expect(MIGRATIONS.at(-1)).toBe('0007_research_data.sql');
   await db.exec(read(MIGRATIONS.at(-1)));
 });
 
@@ -120,5 +120,45 @@ describe('0006: conversations, sessions and reactions', () => {
     const preview = (await one('inv', 'insert into conversations (study_id) values ($1) returning id', [study])).id;
     await as('inv', `select append_chat_event($1, '{"type":"end_chat"}'::jsonb, 'audit')`, [preview]);
     expect((await one('inv', `select (complete_conversation($1, '{}'::jsonb, null)).state`, [preview])).state).toBe('complete');
+  });
+});
+
+describe('0007: previews, saved settings and repeated events', () => {
+  let study;
+
+  beforeAll(async () => {
+    study = (await one('inv', "insert into studies (owner_id, title, status) values (auth.uid(), 'U', 'open') returning id")).id;
+    await as('inv', "insert into access_codes (study_id, code) values ($1, 'DEF456')", [study]);
+    await as('a1', "select redeem_access_code('def456')");
+  });
+
+  test('a retried event is stored once, including the one that ended the chat', async () => {
+    const conv = (await one('a1', 'insert into conversations (study_id) values ($1) returning id', [study])).id;
+    const append = (event, state = null) => as('a1', 'select append_chat_event($1, $2::jsonb, $3)', [conv, JSON.stringify(event), state]);
+    await append({ id: 'e1', type: 'new_user_message' });
+    await append({ id: 'e1', type: 'new_user_message' });
+    await append({ id: 'e2', type: 'end_chat' }, 'audit');
+    await append({ id: 'e2', type: 'end_chat' }, 'audit');
+    const row = await one('a1', 'select chat_events, state from conversations where id = $1', [conv]);
+    expect(row.chat_events.map((e) => e.id)).toEqual(['e1', 'e2']);
+    expect(row.state).toBe('audit');
+    await expect(append({ id: 'e3', type: 'new_bot_message' })).rejects.toThrow(/has ended/);
+  });
+
+  test('saved settings: investigators add and read them; nobody changes them; auditors see nothing', async () => {
+    const insert = 'insert into study_config_versions (study_id, config_hash, config) values ($1, $2, $3) on conflict (study_id, config_hash) do nothing';
+    await as('inv', insert, [study, 'h1', '{"systemPrompt":"secret"}']);
+    await as('inv', insert, [study, 'h1', '{"systemPrompt":"other"}']);
+    const { rows } = await as('inv', 'select config from study_config_versions where study_id = $1', [study]);
+    expect(rows).toEqual([{ config: { systemPrompt: 'secret' } }]);
+    expect((await as('inv', "update study_config_versions set config = '{}' where study_id = $1", [study])).affectedRows).toBe(0);
+    expect((await as('inv', 'delete from study_config_versions where study_id = $1', [study])).affectedRows).toBe(0);
+    expect((await as('a1', 'select 1 from study_config_versions')).rows).toHaveLength(0);
+    await expect(as('a1', insert, [study, 'h2', '{}'])).rejects.toThrow(/row-level security/);
+  });
+
+  test('a session records whether it was a preview, and an auditor cannot change it later', async () => {
+    const id = (await one('a1', 'insert into auditor_sessions (study_id, is_preview) values ($1, false) returning id', [study])).id;
+    await expect(as('a1', 'update auditor_sessions set is_preview = true where id = $1', [id])).rejects.toThrow(/permission denied/);
   });
 });

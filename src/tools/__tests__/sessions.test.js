@@ -89,6 +89,14 @@ describe('progress to N', () => {
   });
 });
 
+test('a conversation reported again after a reload counts once', async () => {
+  const service = svc();
+  const { id } = await service.createSession('study-1', null, { expectedConversations: 2 });
+  await service.completeConversation(id, 'c1');
+  expect(await service.completeConversation(id, 'c1')).toMatchObject({ completedConversations: 1, status: 'in_progress' });
+  expect(await service.completeConversation(id, 'c2')).toMatchObject({ completedConversations: 2, status: 'complete' });
+});
+
 describe('consent + conversation linking + listing', () => {
   test('recordConsent stores agreement with version + timestamp', async () => {
     const service = svc();

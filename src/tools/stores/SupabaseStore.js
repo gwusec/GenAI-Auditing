@@ -4,6 +4,7 @@
 // scope filters below narrow it to one study / user.
 
 import { Conversation } from '../models';
+import { fetchAllRows } from '../supabaseRows';
 import { BaseConversationStore, ConversationClosedError, isConversationClosedError } from './ConversationStore';
 
 // The database refuses changes to an ended chat (migration 0006); surface that
@@ -100,11 +101,9 @@ export class SupabaseStore extends BaseConversationStore {
   }
 
   async listConversations(scope = {}) {
-    const q = scoped(this._c().from('conversations').select('*'), scope)
-      .order('start_timestamp', { ascending: true });
-    const { data, error } = await q;
-    if (error) throw error;
-    return (data || []).map(rowToConversation);
+    const rows = await fetchAllRows(() => scoped(this._c().from('conversations').select('*'), scope)
+      .order('start_timestamp', { ascending: true }).order('id', { ascending: true }));
+    return rows.map(rowToConversation);
   }
 
   // Row-level security (0006) lets an auditor update only their own open chat;

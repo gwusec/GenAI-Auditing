@@ -37,7 +37,7 @@ export class MockSessionService extends BaseSessionService {
     s.status = s.completedConversations >= s.expectedConversations ? 'complete' : 'in_progress';
   }
 
-  async createSession(studyId, auditorId = null, { configVersion = null, configHash = null, expectedConversations, launchMetadata = null } = {}) {
+  async createSession(studyId, auditorId = null, { configVersion = null, configHash = null, expectedConversations, launchMetadata = null, preview = false } = {}) {
     if (!studyId) throw new Error('studyId is required');
     if (!Number.isInteger(expectedConversations) || expectedConversations < 1) {
       throw new Error('expectedConversations must be an integer >= 1');
@@ -55,6 +55,7 @@ export class MockSessionService extends BaseSessionService {
       status: 'in_progress',
       consentRecord: null,
       launchMetadata: launchMetadata || null,
+      preview: Boolean(preview),
       createdAt: Date.now(),
     };
     this.sessions.set(session.id, session);
@@ -81,13 +82,17 @@ export class MockSessionService extends BaseSessionService {
     return s;
   }
 
-  async completeConversation(id) {
+  // A page opened again on a finished conversation reports it again: each one counts once.
+  async completeConversation(id, conversationId = null) {
     const s = this._get(id);
+    s.completedIds = s.completedIds ?? s.conversationIds.slice(0, s.completedConversations);
+    if (conversationId && s.completedIds.includes(conversationId)) return { ...s };
+    if (conversationId) s.completedIds.push(conversationId);
     // never exceed the expected N (idempotent at the ceiling)
     s.completedConversations = Math.min(s.expectedConversations, s.completedConversations + 1);
     this._recomputeStatus(s);
     this._save();
-    return s;
+    return { ...s }; // a new object, so the app notices the change
   }
 
   async listSessionsForStudy(studyId) {

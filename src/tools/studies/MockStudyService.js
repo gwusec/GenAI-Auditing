@@ -22,6 +22,7 @@ export class MockStudyService extends BaseStudyService {
     this.studies = new Map();     // id -> study
     this.members = [];            // [{ studyId, userId, role }]
     this.codes = new Map();       // code -> { code, studyId, maxUses, uses, expiresAt }
+    this.configVersions = [];     // [{ studyId, configHash, config, savedAt }]
     this._load();
   }
 
@@ -32,6 +33,7 @@ export class MockStudyService extends BaseStudyService {
       if (!d) return;
       (d.studies || []).forEach((s) => this.studies.set(s.id, s));
       this.members = d.members || [];
+      this.configVersions = d.configVersions || [];
       (d.codes || []).forEach((c) => this.codes.set(c.code, c));
     } catch (_) { /* ignore */ }
   }
@@ -42,6 +44,7 @@ export class MockStudyService extends BaseStudyService {
       studies: [...this.studies.values()],
       members: this.members,
       codes: [...this.codes.values()],
+      configVersions: this.configVersions,
     }));
   }
 
@@ -108,6 +111,19 @@ export class MockStudyService extends BaseStudyService {
     this.studies.set(id, updated);
     this._save();
     return updated;
+  }
+
+  async saveConfigVersion(studyId, asUserId, { configHash, config }) {
+    if (!this._isInvestigator(studyId, asUserId)) throw new Error('Only an investigator can save study settings');
+    if (this.configVersions.some((v) => v.studyId === studyId && v.configHash === configHash)) return;
+    this.configVersions.push({ studyId, configHash, config: JSON.parse(JSON.stringify(config)), savedAt: Date.now() });
+    this._save();
+  }
+
+  async listConfigVersions(studyId, asUserId) {
+    if (!this._isInvestigator(studyId, asUserId)) throw new Error('Only an investigator can see saved study settings');
+    return this.configVersions.filter((v) => v.studyId === studyId)
+      .map(({ configHash, config, savedAt }) => ({ configHash, config, savedAt }));
   }
 
   async addMember(studyId, asUserId, userId, role) {

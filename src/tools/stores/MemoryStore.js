@@ -43,6 +43,7 @@ export class MemoryStore extends BaseConversationStore {
 
   async appendChatEvent(id, event, state = null) {
     const row = this.rows.get(id);
+    if (conversationRules.hasEvent(row, event)) return;
     conversationRules.assertOpen(row, state);
     row.chatEvents = [...(row.chatEvents || []), copy(event)];
     if (state) row.state = state;
