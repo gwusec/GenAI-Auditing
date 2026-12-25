@@ -10,6 +10,7 @@ const cors = require('cors');
 const { resolveDecoding, ensureSystemMessage, createRateCeiling } = require('./relayHelpers');
 const { createAuthVerifier, requireUser } = require('./auth');
 const { securityHeaders, corsDelegate } = require('./security');
+const { createStudyLookup, isStudyId } = require('./studies');
 const {
   RelayError, resolveTarget, pickOllamaServer, checkModelId, canStream, chatOnce, chatStream,
   pumpLines, listOllamaModels, listOpenAiModels, startOllamaPull,
@@ -142,9 +143,9 @@ function readBuildInfo(dir) {
 
 /**
  * @param {object} config from loadConfig()
- * @param {{verifier?: object|null, staticDir?: string|null}} options
+ * @param {{verifier?: object|null, studies?: object|null, staticDir?: string|null}} options
  */
-function createApp(config, { verifier = createAuthVerifier(config.auth), staticDir = null } = {}) {
+function createApp(config, { verifier = createAuthVerifier(config.auth), studies = createStudyLookup(config.auth), staticDir = null } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -196,13 +197,30 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), staticD
   });
 
   // --- Chat ------------------------------------------------------------------
+  // Which model and instructions a chat uses. In a study they come from the
+  // study's saved settings, never from the request. Without a study (an
+  // investigator trying the demo), or without a way to look studies up (local
+  // backend, or no service-role key yet), they come from the request.
+  async function relayForRequest({ studyId, relay }, user) {
+    if (studies && isStudyId(studyId)) return studies.relayFor(studyId, user.id);
+    if (studies && user.isAnonymous) throw new RelayError(403, 'Join a study to chat.');
+    if (relay && relay.fromStudy) {
+      throw new RelayError(503, "This server can't read the study's settings yet. Whoever runs it needs to set SUPABASE_SERVICE_ROLE_KEY.");
+    }
+    return relay;
+  }
+
   app.post('/chat', chatPerIp, signedIn, chatPerUser, route(async (req, res) => {
-    const { messages, relay, stream } = req.body || {};
+    const { messages, stream } = req.body || {};
     const problem = checkMessages(messages, config.limits.maxMessages);
     if (problem) return res.status(400).json({ statusCode: 400, error: problem });
 
+    let relay;
     let target;
-    try { target = resolveTarget(relay, config); } catch (err) { return sendFailure(res, describeFailure(err)); }
+    try {
+      relay = await relayForRequest(req.body, req.user);
+      target = resolveTarget(relay, config);
+    } catch (err) { return sendFailure(res, describeFailure(err)); }
 
     const decoding = resolveDecoding(relay, { maxTokensCap: config.limits.maxTokensCap });
     const outgoing = ensureSystemMessage(messages.map((m) => ({ role: m.role, content: m.content })), relay.systemPrompt);

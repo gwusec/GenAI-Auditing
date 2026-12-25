@@ -48,9 +48,10 @@ const formatTimeRemaining = (ms) => {
  * @param {{studyId?: string|null, sessionId?: string|null}} [props.scope]
  * @param {object} [props.config] runtime config from deriveRuntimeConfig()
  * @param {string|null} props.userId the auditor (or previewing investigator)
+ * @param {object|null} [props.completion] the completion code / link, when it arrives after the config
  * @param {Function} [props.onSessionComplete] called once when all conversations are done
  */
-function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null }) {
+function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null, completion = null }) {
     const studyId = scopeProp.studyId ?? config?.studyId ?? null;
     const sessionId = scopeProp.sessionId ?? null;
     const scope = useMemo(() => ({ studyId, sessionId, userId: userId ?? null }), [studyId, sessionId, userId]);
@@ -139,7 +140,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
             setTimerChatIndex(index);
         } catch (error) {
             console.error("Error starting new conversation:", error);
-            setError("Failed to start a new conversation. Please try again.");
+            setError("Couldn't start a new conversation. The study may have closed. If it is still open, please try again.");
         }
     };
 
@@ -419,7 +420,8 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
                                 STATE,
                                 startNextConversation,
                                 expectedConversations: config?.conversationsPerAuditor ?? null,
-                                completion: config?.completion ?? null,
+                                completion: completion ?? config?.completion ?? null,
+                                completionPending: !completion && Boolean(config?.completionPending),
                                 onSessionComplete,
                             }} />
                     )}

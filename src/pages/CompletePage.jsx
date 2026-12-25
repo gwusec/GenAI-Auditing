@@ -22,7 +22,7 @@ export function sessionOutcome({ conversations, completeState, expectedConversat
     return { kind: 'finished', completed, expected, timeRanOut: completed < expected };
 }
 
-function FinishedCard({ outcome, completion }) {
+function FinishedCard({ outcome, completion, completionPending }) {
     const [copied, setCopied] = useState(false);
     const copy = async () => {
         try { await navigator.clipboard.writeText(completion.code); setCopied(true); } catch (_) { /* clipboard blocked */ }
@@ -47,7 +47,12 @@ function FinishedCard({ outcome, completion }) {
                     <a href={completion.redirectUrl} rel="noreferrer">Return to the study platform</a>
                 </Button>
             )}
-            {!completion?.code && !completion?.redirectUrl && (
+            {completionPending && (
+                <Typography variant="body2" color="text.secondary" className="mt-2">
+                    Checking for a completion code. If this message stays, reload the page before you leave.
+                </Typography>
+            )}
+            {!completionPending && !completion?.code && !completion?.redirectUrl && (
                 <Typography variant="body2" color="text.secondary" className="mt-2">You can close this page now.</Typography>
             )}
         </Card>
@@ -63,6 +68,7 @@ function CompletePage({
     startNextConversation,
     expectedConversations = null,
     completion = null,
+    completionPending = false,
     onSessionComplete = null,
 }) {
     const outcome = useMemo(() => sessionOutcome({
@@ -95,7 +101,7 @@ function CompletePage({
                     <Button onClick={startNextConversation}>Start conversation {outcome.completed + 1}</Button>
                 </Card>
             )}
-            {!isViewOnly && outcome.kind === 'finished' && <FinishedCard outcome={outcome} completion={completion} />}
+            {!isViewOnly && outcome.kind === 'finished' && <FinishedCard outcome={outcome} completion={completion} completionPending={completionPending} />}
             <ConversationHistory conversation={activeConversation} />
         </div>
     );

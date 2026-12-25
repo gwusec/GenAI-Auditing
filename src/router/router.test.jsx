@@ -61,3 +61,7 @@ describe('basePath (TRAILS embedded under a path)', () => {
     act(() => root.unmount());
   });
 });
+
+test('a damaged address matches nothing instead of crashing', () => {
+  expect(matchPath('/studies/:id', '/studies/%')).toBeNull();
+});
