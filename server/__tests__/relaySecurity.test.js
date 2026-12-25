@@ -190,6 +190,57 @@ describe('/api/models', () => {
   });
 });
 
+// --- settings a model doesn't accept ----------------------------------------------
+
+describe('models that refuse a setting', () => {
+  const refuse = (res, message) => { res.statusCode = 400; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ error: { message } })); };
+
+  test.each([false, true])('the setting is left out and the message sent again, once per model (stream: %s)', async (stream) => {
+    const strict = await fakeUpstream((req, res, body) => {
+      const sent = JSON.parse(body);
+      if ('temperature' in sent) return refuse(res, "Unsupported value: 'temperature' does not support 0.7 with this model.");
+      if (sent.stream) { res.write('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'); return res.end('data: [DONE]\n\n'); }
+      return openAiReply(req, res);
+    });
+    const { url } = await startRelay({ OPENAI_API_KEY: 'k', OPENAI_BASE_URL: strict.url });
+    const body = chatBody({ backend: 'api', provider: 'openai', model: 'strict', decoding: { temperature: 0.7, topP: 0.9 } }, { stream });
+    expect((await post(`${url}/chat`, body)).status).toBe(200);
+    expect(strict.seen).toHaveLength(2);
+    expect(JSON.parse(strict.seen[1].body)).not.toHaveProperty('temperature');
+    await post(`${url}/chat`, body);
+    expect(strict.seen).toHaveLength(3); // remembered
+  });
+
+  test('a server that only knows max_tokens still works', async () => {
+    const old = await fakeUpstream((req, res, body) => ('max_completion_tokens' in JSON.parse(body) ? refuse(res, 'Unrecognized argument: max_completion_tokens') : openAiReply(req, res)));
+    const { url } = await startRelay({ OPENAI_API_KEY: 'k', OPENAI_BASE_URL: old.url });
+    expect((await post(`${url}/chat`, chatBody({ backend: 'api', provider: 'openai', model: 'm' }))).status).toBe(200);
+    expect(JSON.parse(old.seen[1].body).max_tokens).toBeGreaterThan(0);
+  });
+
+  test('"Test connection" sends a message and says what the model refused; opening the editor does not', async () => {
+    const claude = await fakeUpstream((req, res, body) => {
+      const sent = JSON.parse(body);
+      if (sent.model === 'missing') return refuse(res, 'model: missing was not found');
+      if ('top_p' in sent || 'temperature' in sent) return refuse(res, '`temperature` and `top_p` are not supported by this model.');
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ content: [{ type: 'text', text: 'OK' }] }));
+    });
+    const { url } = await startRelay({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: claude.url });
+    const relay = { backend: 'api', provider: 'anthropic', model: 'claude', decoding: { temperature: 0.7, topP: 0.9 } };
+    expect((await post(`${url}/api/models`, { relay })).json.status.stage).toBe('config');
+    expect(claude.seen).toHaveLength(0);
+
+    const tested = await post(`${url}/api/models`, { relay, test: true });
+    expect(tested.json.status).toMatchObject({ ok: true, stage: 'ready' });
+    expect(tested.json.status.message).toMatch(/doesn't accept top_p or temperature/);
+
+    const missing = await post(`${url}/api/models`, { relay: { ...relay, model: 'missing' }, test: true });
+    expect(missing.json.status).toMatchObject({ ok: false, stage: 'model' });
+    expect(missing.json.status.message).toMatch(/was not found/);
+  });
+});
+
 // --- request validation ---------------------------------------------------------
 
 describe('chat request validation', () => {
@@ -209,7 +260,7 @@ describe('chat request validation', () => {
     const official = await fakeUpstream(openAiReply);
     const { url } = await startRelay({ OPENAI_API_KEY: 'k', OPENAI_BASE_URL: official.url, MAX_TOKENS_CAP: '512' });
     await post(`${url}/chat`, chatBody({ backend: 'api', provider: 'openai', model: 'm', decoding: { maxTokens: 100000 } }));
-    expect(JSON.parse(official.seen[0].body).max_tokens).toBe(512);
+    expect(JSON.parse(official.seen[0].body).max_completion_tokens).toBe(512);
   });
 
   test('retired endpoints are gone', async () => {

@@ -75,10 +75,11 @@ export function ModelSection({ draft, setDraft }) {
   // /api/models (Ollama has its own panel, which uses the same endpoint).
   const [check, setCheck] = useState({ loading: false, models: [], status: null });
   const usesGenericPicker = model.provider !== 'ollama' && !meta.inBrowser;
-  const refresh = useCallback(async () => {
+  // `test` also sends the model one short message.
+  const refresh = useCallback(async ({ test = false } = {}) => {
     setCheck((c) => ({ ...c, loading: true }));
     try {
-      const resp = await relay.fetch('/api/models', { method: 'POST', body: { relay: modelToRelay(model) } });
+      const resp = await relay.fetch('/api/models', { method: 'POST', body: { relay: modelToRelay(model), test } });
       const data = await resp.json();
       setCheck({ loading: false, models: (data.models || []).map((m) => m.name), status: data.status || null });
     } catch (e) {
@@ -148,8 +149,8 @@ export function ModelSection({ draft, setDraft }) {
                 </datalist>
                 <div className="absolute right-1 top-1/2 -translate-y-1/2">
                   {check.loading ? <Spinner size={18} /> : (
-                    <Tooltip title="Reload models and check the connection">
-                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={refresh}><RefreshIcon size={18} /></Button>
+                    <Tooltip title="Reload the list of models">
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => refresh()}><RefreshIcon size={18} /></Button>
                     </Tooltip>
                   )}
                 </div>
@@ -159,7 +160,7 @@ export function ModelSection({ draft, setDraft }) {
               </p>
             </div>
             <Box>
-              <Button variant="outline" size="sm" onClick={refresh} disabled={check.loading}>
+              <Button variant="outline" size="sm" onClick={() => refresh({ test: true })} disabled={check.loading}>
                 {check.loading ? 'Checking…' : 'Test connection'}
               </Button>
               {check.status && (

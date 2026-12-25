@@ -6,6 +6,10 @@ sets up a study and auditors take turns in the same browser. There is no account
 anyone who can open the page can use it: keep it on a trusted network, especially if you set
 provider API keys.
 
+Investigator passwords are stored as salted hashes, but they don't lock the data: anyone who
+can use this computer account can open the browser's saved studies and conversations. Give the
+lab computer its own login, and export and clear the data when a study ends.
+
 For studies with participants on their own devices, use the
 [Supabase backend](deploy-supabase.md).
 

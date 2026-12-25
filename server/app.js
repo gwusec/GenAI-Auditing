@@ -12,11 +12,12 @@ const { createAuthVerifier, requireUser } = require('./auth');
 const { securityHeaders, corsDelegate } = require('./security');
 const { createStudyLookup, isStudyId } = require('./studies');
 const {
-  RelayError, resolveTarget, pickOllamaServer, checkModelId, canStream, chatOnce, chatStream,
+  RelayError, resolveTarget, pickOllamaServer, checkModelId, canStream, chatOnce, chatStream, omittedSettings,
   pumpLines, listOllamaModels, listOpenAiModels, startOllamaPull,
 } = require('./providers');
 
 const MAX_MESSAGE_CHARS = 100000;
+const TEST_CHAT_TIMEOUT_MS = 45 * 1000;
 const PULL_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
@@ -251,7 +252,8 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
 
   // --- Study setup (investigators) --------------------------------------------
   // One endpoint for the study editor's model picker: the models available for a
-  // relay config, plus whether the configured model is ready. Body: { relay }.
+  // relay config, plus whether the configured model is ready. Body: { relay, test }.
+  // With `test`, a hosted model also gets one short real message.
   // Reply: { ok, models: [{ name, size?, parameterSize?, quantization?, family?, modifiedAt? }],
   //          status: { ok, stage: 'ready'|'model'|'key'|'reachability'|'config', message }, error? }
   app.post('/api/models', setupPerIp, investigator, route(async (req, res) => {
@@ -266,6 +268,22 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
       const message = describeFailure(err).message;
       return res.json({ ok: false, models: [], error: message, status: { ok: false, stage: 'config', message } });
     }
+
+    // The only sure way to know a key, model name and settings work together.
+    const testChat = async () => {
+      const decoding = resolveDecoding(relay, { maxTokensCap: 64 });
+      const messages = ensureSystemMessage([{ role: 'user', content: 'Reply with the word OK.' }], '');
+      try {
+        await chatOnce(target, messages, decoding, { timeoutMs: TEST_CHAT_TIMEOUT_MS });
+      } catch (err) {
+        const reason = err.providerMessage ? ` It said: ${err.providerMessage.slice(0, 300)}` : '';
+        return { ok: false, stage: 'model', message: `${describeFailure(err, { target }).message}${reason}` };
+      }
+      const omitted = omittedSettings(target);
+      const note = omitted.length ? ` This model doesn't accept ${omitted.join(' or ')}, so it runs without ${omitted.length > 1 ? 'them' : 'it'}.` : '';
+      return { ok: true, stage: 'ready', message: `"${target.model}" replied to a test message.${note}` };
+    };
+    const test = Boolean(req.body.test);
 
     const wanted = target.kind === 'ollama' ? (relay.ollamaModel || '').trim() : (target.model || '');
     try {
@@ -290,7 +308,9 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
       if (target.format === 'openai') {
         const ids = await listOpenAiModels(target, { timeoutMs: t });
         const present = !wanted || ids.length === 0 || ids.includes(wanted);
-        const status = present
+        const status = test && wanted
+          ? await testChat()
+          : present
           ? { ok: true, stage: wanted ? 'ready' : 'reachability', message: `Reached ${target.baseUrl} and credentials are accepted.` }
           : { ok: false, stage: 'model', message: `Reached ${target.baseUrl}, but model "${wanted}" was not listed.` };
         return res.json({ ok: true, models: ids.map((name) => ({ name })), status });
@@ -299,7 +319,9 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
       return res.json({
         ok: true,
         models: [],
-        status: { ok: true, stage: 'config', message: `Config for ${target.provider} looks complete. It will be verified on the first chat.` },
+        status: test && wanted
+          ? await testChat()
+          : { ok: true, stage: 'config', message: `An API key for ${target.provider} is set. ${wanted ? 'Use "Test connection"' : 'Choose a model, then use "Test connection"'} to send a short message.` },
       });
     } catch (err) {
       const message = describeFailure(err, { target }).message;
@@ -322,6 +344,7 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
 
     const guard = createGuard(res, Math.max(config.requestTimeoutMs, PULL_IDLE_TIMEOUT_MS));
     try {
+      let succeeded = false;
       const stream = await startOllamaPull(url, model, { signal: guard.signal, timeoutMs: t });
       setupSSE(res);
       await pumpLines(stream, (line) => {
@@ -334,9 +357,10 @@ function createApp(config, { verifier = createAuthVerifier(config.auth), studies
         const completed = typeof obj.completed === 'number' ? obj.completed : undefined;
         const percent = total ? Math.min(100, Math.round(((completed || 0) / total) * 100)) : undefined;
         sseWrite(res, { status: obj.status || '', digest: obj.digest, total, completed, percent });
-        return obj.status === 'success' ? { done: true } : {};
+        succeeded = obj.status === 'success';
+        return { done: succeeded };
       }, { signal: guard.signal });
-      sseWrite(res, { done: true });
+      sseWrite(res, succeeded ? { done: true } : { error: 'Ollama stopped before the download finished. Try again to continue it.' });
       res.end();
     } catch (err) {
       if (guard.reason() === 'client-gone') return;
