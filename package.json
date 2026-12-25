@@ -1,5 +1,5 @@
 {
-  "name": "trails-ui-chatbot",
+  "name": "trails-audit",
   "version": "1.0.2",
   "private": true,
   "description": "TRAILS: run structured bias and harm audits of chatbots (study platform as one React component).",

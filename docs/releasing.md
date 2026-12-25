@@ -7,9 +7,9 @@ last step before the first release.
 
 - [ ] The right to release is confirmed (university and contributors), and the copyright line
       at the end of `LICENSE` names the right owner.
-- [ ] The package name is final in `package.json`, `README.md`, `src/lib.js` and this file.
+- [x] The package name is final: `trails-audit`, published from Monica Kodwani's npm account.
 - [ ] The version is set in `package.json`, and `CHANGELOG.md` has a dated section for it.
-- [ ] The npm account or organization that owns the package has two maintainers and
+- [ ] A second maintainer is added to the package once it exists, and both accounts have
       two-factor sign-in.
 - [ ] Private vulnerability reporting is on (repository Settings, Security), because
       `SECURITY.md` points to it.
