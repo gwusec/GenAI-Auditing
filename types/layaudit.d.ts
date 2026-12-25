@@ -4,7 +4,7 @@
 import type { JSX } from 'react';
 
 /** A deployment's settings. Every field is optional. */
-export interface TrailsSettings {
+export interface LayAuditSettings {
   /**
    * Where accounts, studies and data live. 'local' (default): in each browser
    * (one machine, e.g. a lab computer). 'supabase': a shared Supabase database.
@@ -12,7 +12,7 @@ export interface TrailsSettings {
   backend?: 'local' | 'supabase';
   /** The Supabase project's URL and anon (public) key; required for 'supabase'. */
   supabase?: { url: string; anonKey: string } | null;
-  /** Base URL of the TRAILS relay (server/). Default: the page's own origin. */
+  /** Base URL of the LayAudit relay (server/). Default: the page's own origin. */
   relayUrl?: string;
   /** Offer OpenAI / Anthropic / Gemini / vLLM in the study editor. Default: false. */
   commercialConnectors?: boolean;
@@ -23,24 +23,24 @@ export interface TrailsSettings {
 }
 
 /** Settings after checking: what the app runs with. */
-export interface TrailsConfig {
+export interface LayAuditConfig {
   readonly backend: 'local' | 'supabase';
   readonly supabase: { readonly url: string; readonly anonKey: string } | null;
   readonly relayUrl: string;
   readonly commercialConnectors: boolean;
   readonly demoModel: string | null;
   readonly demoOnly: boolean;
-  /** Settings that can't work; TrailsApp shows them instead of starting. */
+  /** Settings that can't work; LayAuditApp shows them instead of starting. */
   readonly problems: readonly string[];
   readonly warnings: readonly string[];
   readonly source: 'server' | 'build' | 'host';
 }
 
-export interface TrailsAppProps {
-  config?: TrailsSettings;
+export interface LayAuditAppProps {
+  config?: LayAuditSettings;
   /** 'browser' (default): the current screen is in the URL. 'memory': the URL is left alone. */
   routing?: 'browser' | 'memory';
-  /** With browser routing, the path TRAILS lives under, e.g. '/trails'. */
+  /** With browser routing, the path LayAudit lives under, e.g. '/layaudit'. */
   basePath?: string;
   /** With memory routing, the first screen, e.g. '/join?code=ABC'. */
   initialPath?: string;
@@ -48,11 +48,11 @@ export interface TrailsAppProps {
   onSessionComplete?: () => void;
 }
 
-/** The whole TRAILS platform: start page, investigator dashboard and study editor, auditor sessions, demo. */
-export declare function TrailsApp(props: TrailsAppProps): JSX.Element;
+/** The whole LayAudit platform: start page, investigator dashboard and study editor, auditor sessions, demo. */
+export declare function LayAuditApp(props: LayAuditAppProps): JSX.Element;
 
-/** Check settings the way TrailsApp does (e.g. to show problems before rendering it). */
-export declare function createTrailsConfig(
-  settings?: TrailsSettings,
+/** Check settings the way LayAuditApp does (e.g. to show problems before rendering it). */
+export declare function createLayAuditConfig(
+  settings?: LayAuditSettings,
   options?: { location?: { origin?: string } },
-): TrailsConfig;
+): LayAuditConfig;

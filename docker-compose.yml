@@ -1,4 +1,4 @@
-# TRAILS (the app + its relay) from one image. Pick the backend with a profile:
+# LayAudit (the app + its relay) from one image. Pick the backend with a profile:
 #
 #   docker compose --profile local up -d --build      # data stays in each browser
 #   docker compose --profile supabase up -d --build   # shared Supabase database

@@ -38,12 +38,12 @@ function shown(value) {
 }
 
 function pickServer(list, requested, { what, envVar }) {
-  if (list.length === 0) throw new RelayError(400, `No ${what} server is configured on this relay. Ask whoever runs TRAILS to set ${envVar}.`);
+  if (list.length === 0) throw new RelayError(400, `No ${what} server is configured on this relay. Ask whoever runs LayAudit to set ${envVar}.`);
   if (requested === undefined || requested === null || requested === '') return list[0];
   const url = normalizeServerUrl(requested);
   if (!url || !list.includes(url)) {
     throw new RelayError(400, `The ${what} server "${shown(requested)}" isn't on this relay's allowed list. `
-      + `Ask whoever runs TRAILS to add it to ${envVar}.`);
+      + `Ask whoever runs LayAudit to add it to ${envVar}.`);
   }
   return url;
 }

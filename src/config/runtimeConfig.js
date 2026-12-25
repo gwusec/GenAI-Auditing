@@ -11,7 +11,7 @@ const PATH = '/trails-config.json';
 
 /**
  * @param {{fetchImpl?: typeof fetch, url?: string, timeoutMs?: number}} [options]
- * @returns {Promise<import('./trailsConfig').TrailsSettings|null>} null when this
+ * @returns {Promise<import('./layauditConfig').LayAuditSettings|null>} null when this
  *   site has no settings for the app
  */
 export async function fetchRuntimeConfig({ fetchImpl = globalThis.fetch, url = PATH, timeoutMs = 5000 } = {}) {

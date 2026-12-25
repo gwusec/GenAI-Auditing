@@ -1,4 +1,4 @@
-# Contributing to TRAILS
+# Contributing to LayAudit
 
 Thanks for helping. Bug reports, fixes, documentation and new ideas are all welcome.
 

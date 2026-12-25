@@ -1,4 +1,4 @@
-// The TRAILS relay as an Express app: serves the built frontend and proxies
+// The LayAudit relay as an Express app: serves the built frontend and proxies
 // chat requests to model providers. createApp(config) builds a fresh app from a
 // config object (see config.js), so tests can run it with any settings.
 

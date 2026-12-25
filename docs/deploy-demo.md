@@ -5,7 +5,7 @@ The demo at `/demo` is a prepared example and needs no model. Its optional live 
 700 MB. With the settings below it uses a model on your own [Ollama](https://ollama.com) server
 instead, and visitors download nothing.
 
-Visitors talk only to TRAILS, and TRAILS talks to Ollama. Ollama has no sign-in of its own, so
+Visitors talk only to LayAudit, and LayAudit talks to Ollama. Ollama has no sign-in of its own, so
 its port (11434) must never be open to the internet.
 
 ## 1. Settings
@@ -27,12 +27,12 @@ If Ollama runs on this same machine, use `http://host.docker.internal:11434`.
 Keep `DEMO_ONLY=true` on a public address. Without it, the local backend lets anyone who opens
 the site use every model server the relay may reach.
 
-## 2. Let TRAILS reach Ollama
+## 2. Let LayAudit reach Ollama
 
 By default Ollama answers only its own machine. On that machine, set
 `OLLAMA_HOST=0.0.0.0:11434` for the Ollama service and restart it
-([how](https://docs.ollama.com/faq)). Then allow port 11434 in its firewall from the TRAILS
-server only. From the TRAILS server, this should list the models:
+([how](https://docs.ollama.com/faq)). Then allow port 11434 in its firewall from the LayAudit
+server only. From the LayAudit server, this should list the models:
 
 ```bash
 curl http://gpu-box.lab.example:11434/api/tags
@@ -73,14 +73,14 @@ Then `sudo systemctl reload caddy`.
 | `DEMO_MAX_CONCURRENT` | 4 | replies being written at once |
 | `DEMO_MAX_TOKENS` | 512 | longest reply |
 
-Change them in `.env` and run `docker compose up -d`. The counts start again when TRAILS
+Change them in `.env` and run `docker compose up -d`. The counts start again when LayAudit
 restarts. Ollama itself answers one message at a time unless `OLLAMA_NUM_PARALLEL` is raised.
 
 ## What visitors are told
 
 Before the chat starts, the page says that messages go to the research team's server, that the
 site doesn't save them there, that the conversation stays in the visitor's browser and isn't used
-for research, and not to type anything personal. TRAILS logs each request's path and time, never
+for research, and not to type anything personal. LayAudit logs each request's path and time, never
 its text. Keep the statement true: don't turn on Ollama's debug logging (`OLLAMA_DEBUG`) or log
 request bodies in the web server.
 

@@ -1,4 +1,4 @@
-# Deploy TRAILS with the local backend
+# Deploy LayAudit with the local backend
 
 With the local backend, accounts, studies and collected data stay **in the browser** (IndexedDB)
 until someone exports them. It suits one computer, e.g. a lab machine where the investigator
@@ -115,5 +115,5 @@ Ollama models must be downloaded on that computer too (or copied from `~/.ollama
 
 - **"Couldn't reach the model server":** the relay can't reach the model server. Check `ollama list` on the host, `OLLAMA_URLS`, and (Linux) `OLLAMA_HOST=0.0.0.0`.
 - **Port already in use:** change `TRAILS_PORT` in `.env`.
-- **"TRAILS isn't configured correctly":** the page lists the problem; fix the setting in
+- **"LayAudit isn't configured correctly":** the page lists the problem; fix the setting in
   `.env` and run `docker compose up -d`.

@@ -24,7 +24,7 @@ import OllamaConnectorPanel from '../OllamaConnectorPanel';
 import WebLLMConnectorPanel from '../WebLLMConnectorPanel';
 import ServerPicker from '../ServerPicker';
 import CategoryList from './CategoryList';
-import { useBackend, useRelayConfig, useTrailsConfig } from '../../backend/TrailsContext';
+import { useBackend, useRelayConfig, useLayAuditConfig } from '../../backend/LayAuditContext';
 
 const MODEL_PLACEHOLDER = {
   ollama: 'llama3.1', webllm: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', vllm: 'org/model-name',
@@ -61,7 +61,7 @@ export function ModelSection({ draft, setDraft }) {
   const setModel = (patch) => setDraft((d) => ({ ...d, models: [{ ...d.models[0], ...patch }] }));
   const setDecoding = (patch) => setDraft((d) => ({ ...d, models: [{ ...d.models[0], decoding: { ...d.models[0].decoding, ...patch } }] }));
 
-  const { commercialConnectors } = useTrailsConfig();
+  const { commercialConnectors } = useLayAuditConfig();
   const { relay } = useBackend();
   const { relayConfig, error: relayError, loading: relayLoading } = useRelayConfig();
   const keyMissingOnRelay = Boolean(meta.needsKey && relayConfig && relayConfig.providers

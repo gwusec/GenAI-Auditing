@@ -5,7 +5,7 @@
 // and a large first download (`download` says how large; it is null otherwise).
 
 import { useEffect, useMemo, useState } from 'react';
-import { useBackend, useRelayConfig, useTrailsConfig } from '../backend/TrailsContext';
+import { useBackend, useRelayConfig, useLayAuditConfig } from '../backend/LayAuditContext';
 import { useFeature0 } from '../feature0/Feature0Context';
 import { createDemoStudyConfig } from '../tools/studyConfig';
 import { DEMO_WEBLLM_DOWNLOAD } from '../tools/studyConfig/demo';
@@ -18,7 +18,7 @@ import { checkLiveChat } from './liveChatSupport';
  */
 export default function useLiveDemo() {
   const backend = useBackend();
-  const { demoModel: serverModel = null, relayUrl } = useTrailsConfig();
+  const { demoModel: serverModel = null, relayUrl } = useLayAuditConfig();
   const { user } = useFeature0();
   // In a Supabase deployment only investigators may read the relay's settings or
   // chat through it without joining a study, so visitors get the in-browser model.

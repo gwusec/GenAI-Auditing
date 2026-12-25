@@ -1,4 +1,4 @@
-# TRAILS Chatbot-Audit Tool — Phased Roadmap to V1
+# LayAudit — Phased Roadmap to V1
 
 **Created:** 2026-07-10 · **Status updated:** 2026-12-11 · **Companion to:** `PLAN.md` (single source of truth)
 
@@ -118,7 +118,7 @@ routing) + one new assignment structure**, not a new account model.
 - **[Not started]** **`study_assignments` table** `[7]` (decision 3): `study_id`, nullable `assignee_id` → profiles, `assignee_email`, `status` (assigned/accepted/completed/declined), `assigned_by`, timestamps; `unique(study_id, assignee_email)`. Resolve `assignee_id` on signup/login by matching email (extend the `0002` new-user/sync handlers, or a resolver in `0005`).
 - **[Not started]** **`redeem_assignment` RPC** (SECURITY DEFINER, mirrors `redeem_access_code`): validates study is `open`, creates the `study_members` auditor row, marks the assignment accepted.
 - **[Not started]** **Migration `0005`** (idempotent, applies after `0001`–`0004`) + **RLS**: investigators of a study manage its assignments (`is_study_investigator`); an assignee reads their own (`assignee_id = auth.uid()` or `assignee_email` = caller's profile email). `is_study_member`/`is_study_investigator` helpers unchanged. Note: `0005` and `0006` are now taken (session progress, data integrity); this needs the next number.
-- **[Partly]** **TypeScript at the seams** `[D2]`: enable `allowJs` + add tsconfig; type the data contracts touched here (profiles, assignment, runtime config, `chat_events`). Start of incremental TS adoption. Hand-written types for the npm package (`types/trails.d.ts`); no tsconfig yet.
+- **[Partly]** **TypeScript at the seams** `[D2]`: enable `allowJs` + add tsconfig; type the data contracts touched here (profiles, assignment, runtime config, `chat_events`). Start of incremental TS adoption. Hand-written types for the npm package (`types/layaudit.d.ts`); no tsconfig yet.
 
 **Exit criteria**
 - One signed-in account operates as both investigator and auditor via a mode switch (no re-login).

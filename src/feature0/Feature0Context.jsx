@@ -6,7 +6,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { parseLaunchMetadata } from '../tools/sessions';
 import { deriveRuntimeConfig } from '../tools/studyConfig';
-import { useBackend } from '../backend/TrailsContext';
+import { useBackend } from '../backend/LayAuditContext';
 
 const Feature0Context = createContext(null);
 

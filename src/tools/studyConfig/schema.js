@@ -39,10 +39,10 @@ export const PROVIDERS = Object.keys(PROVIDER_META);
 // Which providers the config UI offers. The public/hosted build exposes only the
 // local / in-browser providers (Ollama + WebLLM) — no API keys, no auditor data
 // routed to arbitrary commercial orgs. A self-hosted deployment unlocks the
-// commercial cloud providers (TrailsConfig.commercialConnectors, from
+// commercial cloud providers (LayAuditConfig.commercialConnectors, from
 // REACT_APP_COMMERCIAL_CONNECTORS).
 export const PUBLIC_PROVIDERS = ['ollama', 'webllm'];
-/** @param {boolean} commercialConnectors from TrailsConfig */
+/** @param {boolean} commercialConnectors from LayAuditConfig */
 export function availableProviders(commercialConnectors = false) {
   return commercialConnectors ? PROVIDERS : PUBLIC_PROVIDERS;
 }

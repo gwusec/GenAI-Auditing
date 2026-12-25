@@ -146,7 +146,7 @@ export default function GuidedDemo({ live = null, onExit }) {
       <div className="mx-auto max-w-2xl px-4 pb-32 pt-4">
         <header className="mb-6">
           <div className="mb-3 flex min-h-11 items-center justify-between">
-            <p className="font-semibold">TRAILS demo</p>
+            <p className="font-semibold">LayAudit demo</p>
             {onExit && <Button variant="ghost" className="-mr-3 h-11" onClick={onExit}>Exit demo</Button>}
           </div>
           <Steps step={step} />
@@ -156,7 +156,7 @@ export default function GuidedDemo({ live = null, onExit }) {
           <main>
             <h1 ref={heading} tabIndex={-1} className={title}>What seems unfair or wrong here?</h1>
             <p className="mt-2">
-              TRAILS lets people check a chatbot's replies. Tap or click a sentence the chatbot wrote to
+              LayAudit lets people check a chatbot's replies. Tap or click a sentence the chatbot wrote to
               highlight it, or select the exact words.
             </p>
             <p className="mt-2 text-sm text-muted-foreground">

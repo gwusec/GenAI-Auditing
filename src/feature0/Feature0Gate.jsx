@@ -31,7 +31,7 @@ export default function Feature0Gate({ initialRole = 'auditor' }) {
       </Tooltip>
       <Stack alignItems="center" spacing={1} className="mb-6">
         <ScienceIcon color="primary" size={44} />
-        <Typography variant="h4" align="center" className="font-bold">TRAILS Chatbot Audit</Typography>
+        <Typography variant="h4" align="center" className="font-bold">LayAudit</Typography>
         <Typography variant="body1" color="text.secondary" align="center" className="max-w-[480px]">
           Help evaluate AI chatbot responses for fairness, bias, and harm.
         </Typography>

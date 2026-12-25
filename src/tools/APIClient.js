@@ -1,5 +1,5 @@
 // APIClient — sends a conversation to the model and returns its reply: through
-// the TRAILS relay (POST /chat, streamed when the provider supports it), or
+// the LayAudit relay (POST /chat, streamed when the provider supports it), or
 // entirely in the browser for WebLLM. One client per audit session; it gets the
 // relay connection (with the sign-in header) from the Backend.
 

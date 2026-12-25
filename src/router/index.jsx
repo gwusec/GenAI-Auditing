@@ -2,7 +2,7 @@
 // refresh keeps your place and screens can be linked (e.g. /join?code=ABC).
 // Browser mode uses the History API (the relay serves the app for any path);
 // memory mode keeps the location in state, for tests and embedding. A basePath
-// (e.g. '/trails') puts every screen under that path when TRAILS is embedded in
+// (e.g. '/layaudit') puts every screen under that path when LayAudit is embedded in
 // another site; screens still name their paths from '/'.
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';

@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Feature0Shell from '../Feature0Shell';
-import { TrailsProvider } from '../../backend/TrailsContext';
+import { LayAuditProvider } from '../../backend/LayAuditContext';
 import { RouterProvider } from '../../router';
 import { MockAuthProvider } from '../../tools/auth';
 import { MockStudyService } from '../../tools/studies';
@@ -54,11 +54,11 @@ async function open(conversations, { as = 'me' } = {}) {
   root = createRoot(container);
   await act(async () => {
     root.render(
-      <TrailsProvider config={{ backend: 'local' }} backend={backend}>
+      <LayAuditProvider config={{ backend: 'local' }} backend={backend}>
         <RouterProvider mode="memory" initialPath={`/studies/${study.id}/findings`}>
           <Feature0Shell appProps={{ config: {} }} />
         </RouterProvider>
-      </TrailsProvider>,
+      </LayAuditProvider>,
     );
   });
   for (let i = 0; i < 100 && !container.querySelector('h1, [role="alert"]'); i += 1) {

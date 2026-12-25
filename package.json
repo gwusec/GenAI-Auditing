@@ -1,8 +1,8 @@
 {
-  "name": "trails-audit",
+  "name": "layaudit",
   "version": "1.0.2",
   "private": true,
-  "description": "TRAILS: run structured bias and harm audits of chatbots (study platform as one React component).",
+  "description": "LayAudit: run structured bias and harm audits of chatbots (study platform as one React component).",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -33,14 +33,14 @@
     "THIRD_PARTY_NOTICES.md",
     "CHANGELOG.md"
   ],
-  "module": "./dist/trails.js",
-  "types": "./types/trails.d.ts",
+  "module": "./dist/layaudit.js",
+  "types": "./types/layaudit.d.ts",
   "exports": {
     ".": {
-      "types": "./types/trails.d.ts",
-      "import": "./dist/trails.js"
+      "types": "./types/layaudit.d.ts",
+      "import": "./dist/layaudit.js"
     },
-    "./style.css": "./dist/trails.css",
+    "./style.css": "./dist/layaudit.css",
     "./package.json": "./package.json"
   },
   "sideEffects": [

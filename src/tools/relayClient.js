@@ -1,4 +1,4 @@
-// RelayClient — how the browser talks to the TRAILS relay (server/), including
+// RelayClient — how the browser talks to the LayAudit relay (server/), including
 // the sign-in header every call needs in a Supabase deployment (the relay checks
 // the caller's Supabase access token; see server/auth.js). The Backend creates
 // one per app (src/backend); in local mode there is no token and no header.

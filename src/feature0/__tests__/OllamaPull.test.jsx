@@ -11,7 +11,7 @@ const streamPost = vi.hoisted(() => vi.fn());
 const relay = vi.hoisted(() => ({ fetch: async () => ({ json: async () => ({ ok: true, models: [] }) }) }));
 const relayConfig = vi.hoisted(() => ({ relayConfig: { ollamaServers: ['http://localhost:11434'] }, loading: false, error: '' }));
 vi.mock('../../tools/streamSSE', () => ({ streamPost }));
-vi.mock('../../backend/TrailsContext', () => ({
+vi.mock('../../backend/LayAuditContext', () => ({
   useBackend: () => ({ relay }),
   useRelayConfig: () => relayConfig,
 }));

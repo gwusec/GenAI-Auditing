@@ -7,7 +7,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Feature0Shell from '../../Feature0Shell';
-import { TrailsProvider } from '../../../backend/TrailsContext';
+import { LayAuditProvider } from '../../../backend/LayAuditContext';
 import { RouterProvider } from '../../../router';
 import { MockAuthProvider } from '../../../tools/auth';
 import { MockStudyService } from '../../../tools/studies';
@@ -47,11 +47,11 @@ async function openEditor(section, { questionnaire = getTemplate('fairness') } =
   root = createRoot(container);
   await act(async () => {
     root.render(
-      <TrailsProvider config={{ backend: 'local' }} backend={backend}>
+      <LayAuditProvider config={{ backend: 'local' }} backend={backend}>
         <RouterProvider mode="memory" initialPath={`/studies/${study.id}/${section}`}>
           <Feature0Shell appProps={{ config: {} }} />
         </RouterProvider>
-      </TrailsProvider>,
+      </LayAuditProvider>,
     );
   });
   await settled(() => container.querySelector('h2'));

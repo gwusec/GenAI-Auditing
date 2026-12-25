@@ -80,16 +80,19 @@ function CompletePage({
     }), [conversations, STATE, expectedConversations, timerSystem]);
 
     // Announce the end of the session once: to the app (Feature 0) and, for pages
-    // that embed TRAILS, as a DOM event with the conversation ids.
+    // that embed LayAudit, as a DOM event with the conversation ids.
     const announced = useRef(false);
     useEffect(() => {
         if (outcome.kind !== 'finished' || announced.current) return;
         announced.current = true;
         if (onSessionComplete) onSessionComplete();
-        document.dispatchEvent(new CustomEvent('trails-chatbot:audit-finished', {
-            detail: { conversationIds: conversations.map((c) => c.id) },
-            bubbles: true,
-        }));
+        // The second name is from before the tool was called LayAudit; pages may still listen for it.
+        for (const name of ['layaudit:audit-finished', 'trails-chatbot:audit-finished']) {
+            document.dispatchEvent(new CustomEvent(name, {
+                detail: { conversationIds: conversations.map((c) => c.id) },
+                bubbles: true,
+            }));
+        }
     }, [outcome.kind, onSessionComplete, conversations]);
 
     return (

@@ -8,7 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Alert } from '../components/ui/alert';
 import { Card } from '../components/ui/card';
 import { useFeature0 } from './Feature0Context';
-import { useBackend } from '../backend/TrailsContext';
+import { useBackend } from '../backend/LayAuditContext';
 import { MIN_PASSWORD_LENGTH } from '../tools/auth';
 
 export default function InvestigatorAuth() {

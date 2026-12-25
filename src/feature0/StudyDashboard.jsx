@@ -56,7 +56,7 @@ export default function StudyDashboard() {
       <header className="sticky top-0 z-10 bg-primary text-primary-foreground shadow-sm">
         <div className="flex min-h-[64px] items-center px-6">
           <ScienceIcon className="mr-3 text-primary" />
-          <Typography variant="h6" className="grow font-bold tracking-[-0.01em]">TRAILS</Typography>
+          <Typography variant="h6" className="grow font-bold tracking-[-0.01em]">LayAudit</Typography>
           <Stack direction="row" spacing={1.5} alignItems="center">
             <Tooltip title={mode === 'dark' ? 'Light mode' : 'Dark mode'}>
               <Button variant="ghost" size="icon" className="h-8 w-8 text-inherit hover:bg-white/10" onClick={toggleColorMode}>

@@ -160,7 +160,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
         if (initialized.current) return;
         initialized.current = true;
         const initializeApp = async () => {
-            console.log("Initializing TRAILS-Chatbot...");
+            console.log("Initializing LayAudit...");
             try {
                 let existingConversations = await conversationHandler.getExistingConversations();
                 if (existingConversations.length === 0) {

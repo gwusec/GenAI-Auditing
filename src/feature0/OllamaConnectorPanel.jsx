@@ -24,7 +24,7 @@ import {
   Close as CloseIcon,
 } from '../components/ui/icons';
 import { streamPost } from '../tools/streamSSE';
-import { useBackend, useRelayConfig } from '../backend/TrailsContext';
+import { useBackend, useRelayConfig } from '../backend/LayAuditContext';
 import ServerPicker from './ServerPicker';
 
 function fmtBytes(n) {

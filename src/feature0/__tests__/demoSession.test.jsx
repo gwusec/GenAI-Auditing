@@ -26,7 +26,7 @@ vi.mock('../../AuditSession', () => ({
 }));
 
 import Feature0Shell from '../Feature0Shell';
-import { TrailsProvider } from '../../backend/TrailsContext';
+import { LayAuditProvider } from '../../backend/LayAuditContext';
 import { RouterProvider } from '../../router';
 import { MockAuthProvider } from '../../tools/auth';
 import { MockStudyService } from '../../tools/studies';
@@ -59,11 +59,11 @@ async function renderDemo(backend, path = '/demo/live', config = {}) {
   root = createRoot(container);
   await act(async () => {
     root.render(
-      <TrailsProvider config={{ backend: backend.kind, ...config }} backend={backend}>
+      <LayAuditProvider config={{ backend: backend.kind, ...config }} backend={backend}>
         <RouterProvider mode="memory" initialPath={path}>
           <Feature0Shell appProps={{ config: {} }} />
         </RouterProvider>
-      </TrailsProvider>,
+      </LayAuditProvider>,
     );
   });
 }
@@ -170,7 +170,7 @@ describe('the live chat', () => {
   test.each(['local', 'supabase'])('with a model on the server (%s), it says where messages go, then chats without a download', async (kind) => {
     setWebGPU(false);
     const backend = makeBackend({ kind });
-    await renderDemo(backend, '/demo/live', { demoModel: 'gemma3:12b', relayUrl: 'https://trails.example' });
+    await renderDemo(backend, '/demo/live', { demoModel: 'gemma3:12b', relayUrl: 'https://layaudit.example' });
     await settled(() => button('Start chatting'));
     expect(container.textContent).toMatch(/gemma3:12b.*research team's server/);
     expect(auditSession()).toBeNull();

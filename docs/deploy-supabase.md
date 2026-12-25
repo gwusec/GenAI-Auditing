@@ -1,4 +1,4 @@
-# Deploy TRAILS with the Supabase backend
+# Deploy LayAudit with the Supabase backend
 
 With the Supabase backend, accounts, studies and collected data live in a shared Postgres
 database ([Supabase](https://supabase.com): database, sign-in and Row-Level Security).
@@ -26,7 +26,7 @@ Before starting it, edit `supabase/docker/.env`:
 - `JWT_SECRET`: a long random secret, then generate `ANON_KEY` and `SERVICE_ROLE_KEY` from it
   ([Supabase guide](https://supabase.com/docs/guides/self-hosting/self-hosted-auth-keys)).
   The values in `.env.example` are public demo keys.
-- `SITE_URL` / `API_EXTERNAL_URL`: the addresses of TRAILS and of this Supabase.
+- `SITE_URL` / `API_EXTERNAL_URL`: the addresses of LayAudit and of this Supabase.
 - `ENABLE_ANONYMOUS_USERS=true` (auditors join anonymously).
 
 Then `docker compose up -d`. Studio and the API are on http://localhost:8000. See
@@ -73,7 +73,7 @@ In Supabase: **Authentication → Sign In / Providers**:
   email (Authentication → Emails / SMTP; required when self-hosting). For a trial you can turn
   it off.
 
-## 4. Run TRAILS
+## 4. Run LayAudit
 
 You need the project's URL, **anon (public)** key and secret **service_role** key: Project
 Settings → API (self-hosted: `http://localhost:8000`, `ANON_KEY` and `SERVICE_ROLE_KEY`). The
@@ -99,7 +99,7 @@ URL and anon key to browsers at start-up; changing them needs `docker compose up
 rebuild.
 
 **Self-hosted Supabase on the same computer:** browsers reach it at `http://localhost:8000`,
-but inside the TRAILS container "localhost" is the container itself. Set both addresses:
+but inside the LayAudit container "localhost" is the container itself. Set both addresses:
 
 ```bash
 SUPABASE_URL=http://host.docker.internal:8000     # for the relay
@@ -111,7 +111,7 @@ Models are set up as for the local backend: see
 
 ## 5. Check it works
 
-1. Open TRAILS → **I'm an investigator** → create an account → create a study → **Open** it
+1. Open LayAudit → **I'm an investigator** → create an account → create a study → **Open** it
    → generate an access code.
 2. In a private window: **I have an access code** → enter it → chat → end the conversation
    and complete the audit.
@@ -121,9 +121,9 @@ Models are set up as for the local backend: see
 
 ## Going to production
 
-- Put TRAILS (and a self-hosted Supabase) behind HTTPS, e.g. with Caddy or nginx, and set
+- Put LayAudit (and a self-hosted Supabase) behind HTTPS, e.g. with Caddy or nginx, and set
   `TRUST_PROXY=1` so rate limits see real client addresses. Use the https Supabase address.
-- Leave `ALLOWED_ORIGINS` empty (same-origin only) unless another site embeds TRAILS.
+- Leave `ALLOWED_ORIGINS` empty (same-origin only) unless another site embeds LayAudit.
 - List exactly the model servers studies may use in `OLLAMA_URLS` / `VLLM_URLS`
   (`OLLAMA_URLS=none` if there is no Ollama).
 - Self-hosted: replace every demo secret, keep Postgres off the public internet, configure

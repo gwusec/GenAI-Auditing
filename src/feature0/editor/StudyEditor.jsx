@@ -20,7 +20,7 @@ import { useFeature0 } from '../Feature0Context';
 import { useNavigate } from '../../router';
 import { withStudyConfigDefaults } from '../../tools/studyConfig';
 import { recordConfigVersion } from '../../tools/studies/recordConfigVersion';
-import { useRelayConfig } from '../../backend/TrailsContext';
+import { useRelayConfig } from '../../backend/LayAuditContext';
 import { ModelSection, ConversationSection, AuditToggles, ConsentSection, FieldGroup } from './StudyConfigSections';
 import { EDITOR_GROUPS, EDITOR_SECTIONS, studyIssues } from './sections';
 import EditorNav from './EditorNav';

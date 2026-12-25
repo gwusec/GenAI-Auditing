@@ -21,7 +21,7 @@ import { Feature0Provider, useFeature0 } from './Feature0Context';
 import Feature0Gate from './Feature0Gate';
 import ConsentGate from './ConsentGate';
 import { lazyScreen } from '../lib/lazyScreen';
-import { useBackend, useTrailsConfig } from '../backend/TrailsContext';
+import { useBackend, useLayAuditConfig } from '../backend/LayAuditContext';
 import { createDemoConversationStore } from '../backend';
 import { deriveRuntimeConfig } from '../tools/studyConfig';
 import { matchPath, useLocation, useNavigate } from '../router';
@@ -243,7 +243,7 @@ function endDemoVisit() {
 /** /demo — the guided example: a prepared conversation, no model and nothing saved. */
 function DemoExample() {
   const navigate = useNavigate();
-  const { demoOnly } = useTrailsConfig();
+  const { demoOnly } = useLayAuditConfig();
   const live = useLiveDemo();
   return (
     <GuidedDemo
@@ -351,7 +351,7 @@ function ShellRoutes({ appProps = {} }) {
   const navigate = useNavigate();
   const { user, activeStudyId, previewMode, session } = useFeature0();
   const isInvestigator = Boolean(user && !user.isAnonymous);
-  const { demoOnly } = useTrailsConfig();
+  const { demoOnly } = useLayAuditConfig();
   const toDemo = Boolean(demoOnly) && pathname !== '/demo' && pathname !== '/demo/live';
 
   // Old join links put the code on the start page: /?code=ABC -> /join?code=ABC.

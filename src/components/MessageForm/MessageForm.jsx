@@ -1,4 +1,4 @@
-// TRAILS-Chatbot/src/components/MessageForm.jsx
+// src/components/MessageForm.jsx
 import React, { useState, useCallback, useRef } from 'react';
 import { Box, Typography } from '../ui/layout';
 import { Button } from '../ui/button';
