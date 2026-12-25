@@ -15,6 +15,8 @@ describe('models.js — constants', () => {
   test('CHAT_EVENT_TYPE has the expected event names', () => {
     expect(CHAT_EVENT_TYPE).toEqual({
       NEW_CHAT: 'new_chat',
+      AGENT_RUN: 'agent_run',
+      AGENT_FIRST_ANSWERS: 'agent_first_answers',
       NEW_USER_MESSAGE: 'new_user_message',
       NEW_BOT_MESSAGE: 'new_bot_message',
       RESTART_CHAT: 'restart_chat',

@@ -4,9 +4,9 @@
 // creates it); it holds its store, API client, scope and runtime config, so no
 // global state is involved.
 
-import { CHAT_EVENT_TYPE, STATE, ChatEvent, Message } from './models';
+import { CHAT_EVENT_TYPE, STATE, ChatEvent, Conversation, Message } from './models';
 import { EventEmitter } from 'events';
-import { applyConversationControl } from './studyConfig/conversationControl';
+import { applyAgentRun, applyConversationControl } from './studyConfig/conversationControl';
 import { makeReactionData } from './audit/reactions';
 import { isConversationClosedError } from './stores/ConversationStore';
 
@@ -93,6 +93,7 @@ export class ConversationHandler extends EventEmitter {
             return await this.apiClient.sendChatMessageStream(this.contextMessages, {
                 llmRelay: this.config.llmRelay,
                 pid: this.scope.userId ?? null,
+                studyId: this.scope.studyId ?? null,
                 signal,
                 onToken: (delta) => { partial += delta; this._appendStreaming(delta); },
                 // WebLLM surfaces in-browser model-load progress here (a status string
@@ -206,15 +207,24 @@ export class ConversationHandler extends EventEmitter {
     // conversation-control mode: seed the fixed first bot turn / record seed
     // framing + stamp provenance. Seeding failures never block creation.
     async createNewConversation() {
-        const conversation = await this.store.createConversation(this.scope);
+        const conversation = new Conversation(this.scope);
         if (this.config.conversationControl) {
             try {
                 applyConversationControl(conversation, this.config);
-                await this.store.updateConversation(conversation.id, conversation);
             } catch (err) {
                 console.warn('Conversation-control seeding skipped:', err.message);
             }
         }
+        // Saved in one write, opening message included: saved messages can't be
+        // changed afterwards.
+        await this.store.addConversation(conversation);
+        return conversation;
+    }
+
+    /** Create the conversation in which this participant checks one recorded agent run. */
+    async startAgentRun(run) {
+        const conversation = applyAgentRun(new Conversation(this.scope), this.config, run);
+        await this.store.addConversation(conversation);
         return conversation;
     }
 

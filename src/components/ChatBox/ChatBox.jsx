@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSession } from '../../session/SessionContext';
 import { Message, ChatEvent, CHAT_EVENT_TYPE } from '../../tools/models';
+import { isStudyClosedError } from '../../tools/stores/ConversationStore';
 import MessageForm from '../MessageForm/MessageForm';
 import ChatBoxTutorial from '../tutorials/ChatBoxTutorial';
 import styles from './ChatBox.module.css';
@@ -12,6 +13,8 @@ import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Tooltip } from '../ui/tooltip';
 import { Info as InfoIcon } from '../ui/icons';
+
+const STUDY_CLOSED = 'The researchers have closed this study, so no more messages can be sent. You can still end the conversation and answer the questions.';
 
 // Every order equally likely (Fisher-Yates).
 export function shuffled(items) {
@@ -25,7 +28,7 @@ export function shuffled(items) {
 
 // `principles` comes from the study config (config.guidance.principles): each
 // entry is "Title: description". They are shown in a random order per session.
-const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd, principles = [] }) => {
+const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd, principles = [], autoTutorial = true }) => {
     const { handler: conversationHandler, scope } = useSession();
     const principlesInRandomOrder = useMemo(
         () => shuffled(principles),
@@ -50,7 +53,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
 
         // Check for tutorial
         const chatTutorialShown = localStorage.getItem("chatTutorialShown");
-        if (!chatTutorialShown) {
+        if (autoTutorial && !chatTutorialShown) {
             setShowTutorial(true);
         } else {
             setShowTutorial(false);
@@ -71,7 +74,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
             conversationHandler.unregisterOnVisibleChatUpdated(updateMessages);
             conversationHandler.unregisterOnReplyFailureUpdated(setReplyFailure);
         };
-    }, [conversationHandler, conversation, onTutorialComplete, tutorialCompleted]);
+    }, [conversationHandler, conversation, onTutorialComplete, tutorialCompleted, autoTutorial]);
 
 
     useEffect(() => {
@@ -109,7 +112,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
             return true;
         } catch (error) {
             console.error('Error in chat sequence:', error);
-            setError("Your message couldn't be saved. Check your internet connection and send it again. If this keeps happening, contact the researchers.");
+            setError(isStudyClosedError(error) ? STUDY_CLOSED : "Your message couldn't be saved. Check your internet connection and send it again. If this keeps happening, contact the researchers.");
             return false;
         } finally {
             setIsLoading(false);
@@ -162,7 +165,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
         } catch (error) {
             console.error('Error saving edited message:', error);
             setEditingMessageId(messageId); // back to editing, with the text
-            setError('Failed to save edited message. Please try again.');
+            setError(isStudyClosedError(error) ? STUDY_CLOSED : 'Failed to save edited message. Please try again.');
         } finally {
             setIsLoading(false);
         }
@@ -175,7 +178,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
             await conversationHandler.addChatEvent(conversation.id, restartEvent);
         } catch (error) {
             console.error('Error restarting conversation:', error);
-            setError('Failed to restart conversation. Please try again.');
+            setError(isStudyClosedError(error) ? STUDY_CLOSED : 'Failed to restart conversation. Please try again.');
         }
     };
 

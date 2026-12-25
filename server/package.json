@@ -2,7 +2,7 @@
     "name": "chatbot-wrapper",
     "version": "1.0.0",
     "private": true,
-    "description": "TRAILS relay: serves the built app and proxies chat requests to model providers.",
+    "description": "LayAudit relay: serves the built app and proxies chat requests to model providers.",
     "main": "server.js",
     "engines": {
         "node": ">=22"

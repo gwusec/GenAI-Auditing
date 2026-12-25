@@ -1,7 +1,7 @@
 // CompletePage — what an auditor sees after finishing a conversation's audit:
 // the completed conversation, plus either a button for the study's next
 // conversation or, once they're done, the study's completion code / return
-// link. Shown inline (never a blocking dialog), so Exit stays reachable.
+// link (the demo shows its own ending instead: renderFinished). Shown inline (never a blocking dialog), so Exit stays reachable.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -22,7 +22,7 @@ export function sessionOutcome({ conversations, completeState, expectedConversat
     return { kind: 'finished', completed, expected, timeRanOut: completed < expected };
 }
 
-function FinishedCard({ outcome, completion }) {
+export function FinishedCard({ outcome, completion, completionPending }) {
     const [copied, setCopied] = useState(false);
     const copy = async () => {
         try { await navigator.clipboard.writeText(completion.code); setCopied(true); } catch (_) { /* clipboard blocked */ }
@@ -47,11 +47,30 @@ function FinishedCard({ outcome, completion }) {
                     <a href={completion.redirectUrl} rel="noreferrer">Return to the study platform</a>
                 </Button>
             )}
-            {!completion?.code && !completion?.redirectUrl && (
+            {completionPending && (
+                <Typography variant="body2" color="text.secondary" className="mt-2">
+                    Checking for a completion code. If this message stays, reload the page before you leave.
+                </Typography>
+            )}
+            {!completionPending && !completion?.code && !completion?.redirectUrl && (
                 <Typography variant="body2" color="text.secondary" className="mt-2">You can close this page now.</Typography>
             )}
         </Card>
     );
+}
+
+/**
+ * Tell pages that embed LayAudit that the session is over, as a DOM event with the
+ * conversation ids. The second name is from before the tool was called LayAudit;
+ * pages may still listen for it.
+ */
+export function announceFinished(conversations) {
+    for (const name of ['layaudit:audit-finished', 'trails-chatbot:audit-finished']) {
+        document.dispatchEvent(new CustomEvent(name, {
+            detail: { conversationIds: conversations.map((c) => c.id) },
+            bubbles: true,
+        }));
+    }
 }
 
 function CompletePage({
@@ -63,7 +82,9 @@ function CompletePage({
     startNextConversation,
     expectedConversations = null,
     completion = null,
+    completionPending = false,
     onSessionComplete = null,
+    renderFinished = null,
 }) {
     const outcome = useMemo(() => sessionOutcome({
         conversations,
@@ -73,16 +94,13 @@ function CompletePage({
     }), [conversations, STATE, expectedConversations, timerSystem]);
 
     // Announce the end of the session once: to the app (Feature 0) and, for pages
-    // that embed TRAILS, as a DOM event with the conversation ids.
+    // that embed LayAudit, as a DOM event with the conversation ids.
     const announced = useRef(false);
     useEffect(() => {
         if (outcome.kind !== 'finished' || announced.current) return;
         announced.current = true;
         if (onSessionComplete) onSessionComplete();
-        document.dispatchEvent(new CustomEvent('trails-chatbot:audit-finished', {
-            detail: { conversationIds: conversations.map((c) => c.id) },
-            bubbles: true,
-        }));
+        announceFinished(conversations);
     }, [outcome.kind, onSessionComplete, conversations]);
 
     return (
@@ -95,7 +113,8 @@ function CompletePage({
                     <Button onClick={startNextConversation}>Start conversation {outcome.completed + 1}</Button>
                 </Card>
             )}
-            {!isViewOnly && outcome.kind === 'finished' && <FinishedCard outcome={outcome} completion={completion} />}
+            {!isViewOnly && outcome.kind === 'finished' && renderFinished && renderFinished(conversations)}
+            {!isViewOnly && outcome.kind === 'finished' && !renderFinished && <FinishedCard outcome={outcome} completion={completion} completionPending={completionPending} />}
             <ConversationHistory conversation={activeConversation} />
         </div>
     );

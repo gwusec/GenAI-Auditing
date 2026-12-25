@@ -20,8 +20,6 @@
  * @property {(scope?: ConversationScope) => Promise<object[]>} listConversations
  *   oldest first. A key that is present filters (`{ studyId: null }` = conversations
  *   saved before conversations carried a study); an absent key doesn't.
- * @property {(id: string, data: object) => Promise<object>} updateConversation
- *   only while the chat is open (throws ConversationClosedError after that)
  * @property {(id: string, event: object, state?: string) => Promise<void>} appendChatEvent
  *   append one chat event (+ optional state: 'chat' or 'audit') without rewriting
  *   the others; only while the chat is open. An event already saved (same id) is
@@ -30,10 +28,10 @@
  *   save the audit answers and mark the conversation complete in one write. Only
  *   from the audit state; calling it again on a complete one returns it unchanged.
  * @property {(conversation: object) => Promise<any>} addConversation
- *   import an existing conversation object (the local stores; the database only
- *   accepts open chats this way)
+ *   save a new conversation object (the database accepts only an open chat, with at
+ *   most its opening message)
  *
- * There is no delete: study data is never removed through the app (migration
+ * There is no way to rewrite saved messages, and no delete: study data is never removed through the app (migration
  * 0006 gives auditors no delete rule), and view-only replay uses its own
  * in-memory store (MemoryStore) instead of clearing a real one.
  */
@@ -94,6 +92,9 @@ export const conversationRules = {
   },
 };
 
+// The database refuses new messages once the researcher closes the study (0008).
+export const isStudyClosedError = (error) => /study is closed/i.test(error?.message || '');
+
 const NOT_IMPLEMENTED = (name) => {
   throw new Error(`ConversationStore.${name}() not implemented by this store`);
 };
@@ -103,7 +104,6 @@ export class BaseConversationStore {
   async createConversation() { return NOT_IMPLEMENTED('createConversation'); }
   async getConversationById() { return NOT_IMPLEMENTED('getConversationById'); }
   async listConversations() { return NOT_IMPLEMENTED('listConversations'); }
-  async updateConversation() { return NOT_IMPLEMENTED('updateConversation'); }
   async appendChatEvent() { return NOT_IMPLEMENTED('appendChatEvent'); }
   async completeConversation() { return NOT_IMPLEMENTED('completeConversation'); }
   async addConversation() { return NOT_IMPLEMENTED('addConversation'); }

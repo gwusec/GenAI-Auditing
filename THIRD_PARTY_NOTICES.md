@@ -1,15 +1,15 @@
 # Third-party notices
 
-TRAILS is licensed under Apache-2.0 (see `LICENSE`). The npm package also contains the
-following work by others, each under the MIT License. Everything else TRAILS uses is
+LayAudit is licensed under Apache-2.0 (see `LICENSE`). The npm package also contains the
+following work by others, each under the MIT License. Everything else LayAudit uses is
 installed as a separate package with its own license.
 
 | Work | Where it is in the package | Copyright |
 |---|---|---|
-| [SurveyJS Form Library](https://github.com/surveyjs/survey-library) (`survey-core`) | Stylesheet, in `dist/trails.css` | Copyright (c) 2015-2026 Devsoft Baltic OÜ |
-| [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | Base styles and utilities, in `dist/trails.css` | Copyright (c) Tailwind Labs, Inc. |
-| [tailwindcss-animate](https://github.com/jamiebuilds/tailwindcss-animate) | Animation utilities, in `dist/trails.css` | Copyright (c) 2020 Jamie Kyle |
-| [shadcn/ui](https://github.com/shadcn-ui/ui) | Interface components adapted in `src/components/ui`, in `dist/trails.js` | Copyright (c) 2023 shadcn |
+| [SurveyJS Form Library](https://github.com/surveyjs/survey-library) (`survey-core`) | Stylesheet, in `dist/layaudit.css` | Copyright (c) 2015-2026 Devsoft Baltic OÜ |
+| [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | Base styles and utilities, in `dist/layaudit.css` | Copyright (c) Tailwind Labs, Inc. |
+| [tailwindcss-animate](https://github.com/jamiebuilds/tailwindcss-animate) | Animation utilities, in `dist/layaudit.css` | Copyright (c) 2020 Jamie Kyle |
+| [shadcn/ui](https://github.com/shadcn-ui/ui) | Interface components adapted in `src/components/ui`, in `dist/layaudit.js` | Copyright (c) 2023 shadcn |
 
 ## MIT License
 

@@ -5,7 +5,7 @@
 
 import 'fake-indexeddb/auto';
 import { createBackend, createDemoConversationStore } from '../../backend';
-import { loadTrailsConfig } from '../../config/trailsConfig';
+import { loadLayAuditConfig } from '../../config/layauditConfig';
 import { runStudyFlow, registerSharedFlowTests, stubApiClient } from './helpers/studyFlowScenario';
 
 describe('study flow smoke test (local backend)', () => {
@@ -14,7 +14,7 @@ describe('study flow smoke test (local backend)', () => {
   const apiClient = stubApiClient();
 
   beforeAll(async () => {
-    backend = createBackend(loadTrailsConfig({ REACT_APP_BACKEND: 'local' }, { origin: 'http://relay.test' }), { dbName: 'smoke-local' });
+    backend = createBackend(loadLayAuditConfig({ REACT_APP_BACKEND: 'local' }, { origin: 'http://relay.test' }), { dbName: 'smoke-local' });
     expect(backend.kind).toBe('local');
     result = await runStudyFlow({ backend, apiClient });
   });

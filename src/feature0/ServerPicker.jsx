@@ -35,7 +35,7 @@ export default function ServerPicker({ id, label, kind, envVar, value, servers, 
       </div>
       {!loading && !error && allowed.length === 0 && (
         <Alert variant="warning" className="mt-2">
-          No {kind} server is configured on this deployment&apos;s relay. Ask whoever runs TRAILS to list one in{' '}
+          No {kind} server is configured on this deployment&apos;s relay. Ask whoever runs LayAudit to list one in{' '}
           <code>{envVar}</code>.
         </Alert>
       )}

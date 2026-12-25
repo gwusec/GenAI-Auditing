@@ -1,4 +1,4 @@
-// TRAILS relay entry point: `node server.js`.
+// LayAudit relay entry point: `node server.js`.
 //
 // Reads configuration from the environment (config.js; documented in
 // .env.example), builds the Express app (app.js) and starts listening.
@@ -19,8 +19,10 @@ const app = createApp(config, { staticDir });
 
 function listen() {
   return app.listen(config.port, () => {
-    console.log(`TRAILS relay listening on port ${config.port} (${config.isDevelopment ? 'development' : 'production'} mode)`);
+    console.log(`LayAudit relay listening on port ${config.port} (${config.isDevelopment ? 'development' : 'production'} mode)`);
     console.log(`Backend: ${config.browser.backend}; sign-in checks: ${config.auth ? 'on (Supabase)' : 'off'}`);
+    if (config.demo) console.log(`Demo chat: ${config.demo.model} at ${config.demo.url}`);
+    if (config.demoOnly) console.log('Demo only: studies and accounts are off');
     console.log(`Allowed Ollama servers: ${config.ollamaUrls.join(', ') || '(none)'}`);
     console.log(`Allowed vLLM servers: ${config.vllmUrls.join(', ') || '(none)'}`);
   });

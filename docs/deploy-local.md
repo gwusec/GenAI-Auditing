@@ -1,10 +1,14 @@
-# Deploy TRAILS with the local backend
+# Deploy LayAudit with the local backend
 
 With the local backend, accounts, studies and collected data stay **in the browser** (IndexedDB)
 until someone exports them. It suits one computer, e.g. a lab machine where the investigator
 sets up a study and auditors take turns in the same browser. There is no accounts server, so
 anyone who can open the page can use it: keep it on a trusted network, especially if you set
 provider API keys.
+
+Investigator passwords are stored as salted hashes, but they don't lock the data: anyone who
+can use this computer account can open the browser's saved studies and conversations. Give the
+lab computer its own login, and export and clear the data when a study ends.
 
 For studies with participants on their own devices, use the
 [Supabase backend](deploy-supabase.md).
@@ -111,5 +115,5 @@ Ollama models must be downloaded on that computer too (or copied from `~/.ollama
 
 - **"Couldn't reach the model server":** the relay can't reach the model server. Check `ollama list` on the host, `OLLAMA_URLS`, and (Linux) `OLLAMA_HOST=0.0.0.0`.
 - **Port already in use:** change `TRAILS_PORT` in `.env`.
-- **"TRAILS isn't configured correctly":** the page lists the problem; fix the setting in
+- **"LayAudit isn't configured correctly":** the page lists the problem; fix the setting in
   `.env` and run `docker compose up -d`.

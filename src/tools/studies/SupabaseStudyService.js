@@ -49,10 +49,16 @@ export class SupabaseStudyService extends BaseStudyService {
     return mapStudy(study);
   }
 
+  // Investigators read the study itself. Participants get a copy without the
+  // settings they shouldn't see (migration 0008; before it, the study itself).
   async getStudy(id) {
     const { data, error } = await this._c().from('studies').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
-    return mapStudy(data);
+    if (data) return mapStudy(data);
+    const { data: copy, error: copyError } = await this._c().rpc('get_participant_study', { p_study_id: id });
+    if (isMissingSchema(copyError)) return null;
+    if (copyError) throw copyError;
+    return mapStudy(copy);
   }
 
   async listStudiesForUser(userId) {

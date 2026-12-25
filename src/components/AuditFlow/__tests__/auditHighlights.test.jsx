@@ -35,14 +35,14 @@ function makeHandler() {
     };
 }
 
-function mountAudit({ draft = [A, B] } = {}) {
+function mountAudit({ draft = [A, B], categories } = {}) {
     if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify({ highlights: draft }));
     const handler = makeHandler();
     const onAuditComplete = vi.fn();
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);
-    const session = { handler, config: { evaluation: { spanHighlighting: { enabled: true } } }, userId: 'u', scope: {} };
+    const session = { handler, config: { evaluation: { spanHighlighting: { enabled: true, categories } } }, userId: 'u', scope: {} };
     act(() => root.render(
         <SessionProvider value={session}>
             <AuditFlow conversationId="c1" onAuditComplete={onAuditComplete} />
@@ -146,4 +146,107 @@ test('shorten cuts at a word boundary near the limit', () => {
     expect(cut.endsWith('…')).toBe(true);
     expect(cut.length).toBeLessThanOrEqual(31);
     expect(cut).not.toMatch(/\s…$/);
+});
+
+test('a reload during the questionnaire comes back to it with the answers', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ highlights: [A], step: 1, answers: { why: 'It said so' }, page: 0 }));
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const evaluation = {
+        spanHighlighting: { enabled: true },
+        questionnaire: { enabled: true, schema: { elements: [{ type: 'comment', name: 'why', title: 'Why?' }] } },
+    };
+    act(() => root.render(
+        <SessionProvider value={{ handler: makeHandler(), config: { evaluation }, userId: 'u', scope: {} }}>
+            <AuditFlow conversationId="c1" />
+        </SessionProvider>,
+    ));
+    expect(container.textContent).toContain('Step 2 of 2');
+    await act(async () => { await import('../../Questionnaire/Questionnaire'); }); // loaded on demand
+    const answer = container.querySelector('textarea');
+    expect(answer.value).toBe('It said so');
+    act(() => typeInto(answer, 'It said so twice'));
+    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY));
+    expect(saved).toMatchObject({ step: 1, answers: { why: 'It said so twice' } });
+    expect(saved.highlights).toHaveLength(1);
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+});
+
+test('a category can be picked, changed, cleared and saved with the highlight', async () => {
+    const categories = [{ name: 'Rude', description: 'Talks down to someone.' }, { name: 'Wrong', description: '' }];
+    const { container, handler, cleanup } = mountAudit({ draft: [A], categories });
+    act(() => button(container, 'Say what is wrong with highlight 1').click());
+    const pick = (name) => act(() => button(container, name).click());
+    pick('Rude');
+    expect(button(container, 'Rude').getAttribute('aria-pressed')).toBe('true');
+    expect(container.textContent).toContain('Talks down to someone.');
+    pick('Rude');
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY)).highlights[0].label).toBeNull();
+    pick('Wrong');
+    await act(async () => button(container, 'Finish').click());
+    expect(handler.completeAudit.mock.calls[0][1].highlights[0]).toMatchObject({ quotedText: 'quick brown', label: 'Wrong' });
+    cleanup();
+});
+
+test('a study without categories asks only for a comment', () => {
+    const { container, cleanup } = mountAudit({ draft: [A] });
+    act(() => button(container, 'Add a comment to highlight 1').click());
+    expect(container.querySelector('[role="group"]')).toBeNull();
+    expect(container.querySelector('textarea')).toBeTruthy();
+    cleanup();
+});
+
+describe('selecting words by touch', () => {
+    const press = (pointerType, target = document.body) => {
+        for (const type of ['pointerdown', 'pointerup']) {
+            const event = new Event(type, { bubbles: true });
+            event.pointerType = pointerType;
+            act(() => { target.dispatchEvent(event); });
+        }
+    };
+    const select = (container, words) => {
+        const leaf = [...container.querySelectorAll('[data-s]')].find((el) => el.textContent.includes(words));
+        const start = leaf.textContent.indexOf(words);
+        const range = document.createRange();
+        range.setStart(leaf.firstChild, start);
+        range.setEnd(leaf.firstChild, start + words.length);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        act(() => { document.dispatchEvent(new Event('selectionchange')); });
+        return leaf;
+    };
+    const offer = (container) => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Highlight the selected words');
+    const saved = () => JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}').highlights || [];
+    afterEach(() => window.getSelection().removeAllRanges());
+
+    test('a button adds the words, even when pressing it drops the selection', () => {
+        const { container, cleanup } = mountAudit({ draft: null });
+        press('touch');
+        const leaf = select(container, 'lazy dog');
+        // The mouse events a phone sends after a tap add nothing by themselves.
+        act(() => { leaf.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
+        expect(saved()).toHaveLength(0);
+
+        press('touch', offer(container));
+        window.getSelection().removeAllRanges(); // as iOS does
+        act(() => { document.dispatchEvent(new Event('selectionchange')); });
+        act(() => offer(container).click());
+        expect(saved()).toMatchObject([{ messageId: 'b1', text: 'lazy dog', startIndex: FOX.indexOf('lazy dog') }]);
+        expect(offer(container)).toBeUndefined();
+        cleanup();
+    });
+
+    test('a mouse selection is added on release, without the button', () => {
+        const { container, cleanup } = mountAudit({ draft: null });
+        press('mouse');
+        const leaf = select(container, 'lazy dog');
+        expect(offer(container)).toBeUndefined();
+        act(() => { leaf.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
+        expect(saved()).toHaveLength(1);
+        cleanup();
+    });
 });

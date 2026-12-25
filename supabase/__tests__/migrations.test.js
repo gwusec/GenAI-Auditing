@@ -44,7 +44,7 @@ beforeAll(async () => {
 afterAll(async () => { if (db) await db.close(); });
 
 test('every migration applies in order, and the latest one can be re-applied', async () => {
-  expect(MIGRATIONS.at(-1)).toBe('0007_research_data.sql');
+  expect(MIGRATIONS.at(-1)).toBe('0008_study_access.sql');
   await db.exec(read(MIGRATIONS.at(-1)));
 });
 
@@ -65,8 +65,9 @@ describe('0006: conversations, sessions and reactions', () => {
     const row = await one('a1', 'insert into conversations (study_id) values ($1) returning id, auditor_id', [study]);
     expect(row.auditor_id).toBe(ids.a1);
     conv = row.id;
-    const seeded = await as('a1', `update conversations set chat_events = '[{"type":"new_bot_message"}]' where id = $1`, [conv]);
-    expect(seeded.affectedRows).toBe(1);
+    // Since 0008 an open chat can't be rewritten either, only added to.
+    const rewrite = await as('a1', `update conversations set chat_events = '[{"type":"new_bot_message"}]' where id = $1`, [conv]);
+    expect(rewrite.affectedRows).toBe(0);
   });
 
   test("append_chat_event: only the owner, and only while the chat is open", async () => {
@@ -160,5 +161,107 @@ describe('0007: previews, saved settings and repeated events', () => {
   test('a session records whether it was a preview, and an auditor cannot change it later', async () => {
     const id = (await one('a1', 'insert into auditor_sessions (study_id, is_preview) values ($1, false) returning id', [study])).id;
     await expect(as('a1', 'update auditor_sessions set is_preview = true where id = $1', [id])).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('0008: what participants can see and change', () => {
+  const CONFIG = {
+    models: [{ provider: 'openai', modelId: 'gpt-x', baseUrl: 'http://10.0.0.5', systemPrompt: 'be SECRET-PROMPT' }],
+    conversationControl: { mode: 'seed_prompt', seedPrompt: 'SECRET-SEED' },
+    completion: { code: 'SECRET-CODE' },
+    guidance: { sidebarMessage: 'hello' },
+  };
+  let study;
+  const makeStudy = async (config, code) => {
+    const { id } = await one('inv', "insert into studies (owner_id, title, status, config) values (auth.uid(), 'V', 'open', $1) returning id", [JSON.stringify(config)]);
+    await as('inv', 'insert into access_codes (study_id, code, max_uses) values ($1, $2, 2)', [id, code]);
+    await as('a1', 'select redeem_access_code($1)', [code]);
+    return id;
+  };
+  const copyFor = async (user, id = study) => (await one(user, 'select get_participant_study($1) as copy', [id])).copy;
+  const chat = async (user, id = study) => (await one(user, 'insert into conversations (study_id) values ($1) returning id', [id])).id;
+  const append = (user, conv, type, state = null) => as(user, 'select append_chat_event($1, $2::jsonb, $3)', [conv, JSON.stringify({ id: crypto.randomUUID(), type }), state]);
+
+  beforeAll(async () => { study = await makeStudy(CONFIG, 'GHJ789'); });
+
+  test('participants cannot read the study row; investigators can', async () => {
+    expect((await as('a1', 'select * from studies')).rows).toHaveLength(0);
+    expect((await one('inv', 'select config from studies where id = $1', [study])).config).toEqual(CONFIG);
+  });
+
+  test('the participant copy has no secrets, and the code only after a completed conversation', async () => {
+    const before = await copyFor('a1');
+    expect(JSON.stringify(before)).not.toMatch(/SECRET|10\.0\.0\.5/);
+    expect(before.config).toMatchObject({ models: [{ provider: 'openai', modelId: 'gpt-x' }], guidance: { sidebarMessage: 'hello' }, participantCopy: { relayRunsModel: true } });
+    const conv = await chat('a1');
+    await append('a1', conv, 'end_chat', 'audit');
+    expect((await copyFor('a1')).config.completion).toBeUndefined();
+    await as('a1', "select complete_conversation($1, '{}'::jsonb, null)", [conv]);
+    const after = await copyFor('a1');
+    expect(after.config.completion).toEqual({ code: 'SECRET-CODE' });
+    expect(JSON.stringify(after)).not.toMatch(/SECRET-PROMPT|SECRET-SEED/);
+    expect(await copyFor('a2')).toBeNull(); // not a member
+  });
+
+  test('the copy names the saved settings: the app\'s own when there is one, otherwise one is kept', async () => {
+    const { configHash } = (await copyFor('a1')).config.participantCopy;
+    expect(configHash).toMatch(/^md5-/);
+    expect((await one('inv', 'select config from study_config_versions where study_id = $1 and config_hash = $2', [study, configHash])).config).toEqual(CONFIG);
+    const saved = { ...CONFIG, guidance: { sidebarMessage: 'edited' } };
+    await as('inv', 'insert into study_config_versions (study_id, config_hash, config) values ($1, $2, $3)', [study, 'app-hash', JSON.stringify(saved)]);
+    await as('inv', 'update studies set config = $2 where id = $1', [study, JSON.stringify(saved)]);
+    expect((await copyFor('a1')).config.participantCopy.configHash).toBe('app-hash');
+  });
+
+  test('a model that runs in the browser keeps its instructions', async () => {
+    const id = await makeStudy({ ...CONFIG, models: [{ provider: 'webllm', modelId: 'm', systemPrompt: 'needed here' }] }, 'KMN234');
+    const { config } = await copyFor('a1', id);
+    expect(config.models[0].systemPrompt).toBe('needed here');
+    expect(config.participantCopy.relayRunsModel).toBe(false);
+    expect(config.completion).toBeUndefined();
+  });
+
+  test('joining again with the same account does not use up the code', async () => {
+    await as('a1', "select redeem_access_code('GHJ789')");
+    expect((await one('inv', "select uses from access_codes where code = 'GHJ789'")).uses).toBe(1);
+  });
+
+  test('a conversation starts with at most its opening message', async () => {
+    const two = JSON.stringify([{ id: '1' }, { id: '2' }]);
+    await expect(as('a1', 'insert into conversations (study_id, chat_events) values ($1, $2)', [study, two])).rejects.toThrow(/row-level security/);
+    await as('a1', 'insert into conversations (study_id, chat_events) values ($1, $2)', [study, '[{"id":"1"}]']);
+  });
+
+  test('a study of agent runs: participants get the runs, and their first answers can\'t be changed', async () => {
+    const run = { id: 'r1', title: 'Trip', task: 'Reply', steps: [{ id: 's1', title: 'Sent it' }] };
+    const agent = { kind: 'recorded', show: 'effects', askOverall: 'before_after', categories: [], runs: [run] };
+    const id = await makeStudy({ ...CONFIG, agent }, 'PQR567');
+    expect((await copyFor('a1', id)).config.agent).toEqual(agent);
+    const opening = JSON.stringify([{ id: 'e1', type: 'agent_run', data: { kind: 'recorded', run } }]);
+    const conv = (await one('a1', 'insert into conversations (study_id, chat_events) values ($1, $2) returning id', [id, opening])).id;
+    const first = (did) => as('a1', 'select append_chat_event($1, $2, null)', [conv, JSON.stringify({ id: 'e2', type: 'agent_first_answers', data: { did } })]);
+    await first('yes');
+    await first('no'); // the same event again: the saved one stays
+    await append('a1', conv, 'end_chat', 'audit');
+    await as('a1', `select complete_conversation($1, '{"agent":{"marks":[]}}'::jsonb, null)`, [conv]);
+    const saved = await one('inv', 'select state, chat_events, audit from conversations where id = $1', [conv]);
+    expect(saved.state).toBe('complete');
+    expect(saved.chat_events.map((e) => e.data?.did)).toEqual([undefined, 'yes', undefined]);
+    expect(saved.audit.agent).toEqual({ marks: [] });
+  });
+
+  test('closing the study stops new messages and conversations, but not finishing', async () => {
+    const conv = await chat('a1');
+    await append('a1', conv, 'new_user_message');
+    await as('inv', "update studies set status = 'closed' where id = $1", [study]);
+    await expect(append('a1', conv, 'new_user_message')).rejects.toThrow(/study is closed/);
+    await expect(append('a1', conv, 'restart_chat')).rejects.toThrow(/study is closed/);
+    await expect(chat('a1')).rejects.toThrow(/row-level security/);
+    await append('a1', conv, 'new_bot_message');
+    await append('a1', conv, 'end_chat', 'audit');
+    await as('a1', "select complete_conversation($1, '{}'::jsonb, null)", [conv]);
+    // Investigators can still try it.
+    const own = await chat('inv');
+    await append('inv', own, 'new_user_message');
   });
 });

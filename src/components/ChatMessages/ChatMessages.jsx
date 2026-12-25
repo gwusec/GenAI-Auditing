@@ -270,6 +270,7 @@ const ChatMessages = ({
                     return (
                         <ListItem
                             key={message.id}
+                            data-message={message.id}
                             className={cn(
                                 'mb-4 max-w-full',
                                 message.author === 'user' ? 'justify-end' : 'justify-start',

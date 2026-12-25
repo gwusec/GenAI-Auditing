@@ -24,7 +24,7 @@ import {
   Close as CloseIcon,
 } from '../components/ui/icons';
 import { streamPost } from '../tools/streamSSE';
-import { useBackend, useRelayConfig } from '../backend/TrailsContext';
+import { useBackend, useRelayConfig } from '../backend/LayAuditContext';
 import ServerPicker from './ServerPicker';
 
 function fmtBytes(n) {
@@ -102,23 +102,25 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
     setPulling(true); setPullError(''); setPullDone(''); setPullStatus('Starting…'); setPullPercent(null);
     const controller = new AbortController();
     abortRef.current = controller;
+    let failure = '';
+    let finished = false;
     try {
       await streamPost(relay, '/api/ollama/pull', { baseUrl: (baseUrl || '').trim(), model }, {
         signal: controller.signal,
         onEvent: (ev) => {
-          if (ev.error) { setPullError(ev.error); return; }
-          if (ev.done) return;
+          if (ev.error) { failure = ev.error; return; }
+          if (ev.done) { finished = true; return; }
           if (typeof ev.percent === 'number') setPullPercent(ev.percent);
           else if (ev.status && !/^downloading/i.test(ev.status)) setPullPercent(null);
           if (ev.status) setPullStatus(ev.status);
         },
       });
-      if (!controller.signal.aborted && !abortRef.current?._errored) {
-        setPullDone(model);
-        setPullName('');
-        setModelId(model);          // select the freshly pulled model
-        await refresh(baseUrl);     // and re-list so it appears in the picker
-      }
+      if (controller.signal.aborted) return;
+      if (failure || !finished) throw new Error(failure || 'The connection was lost before the download finished. Try again to continue it.');
+      setPullDone(model);
+      setPullName('');
+      setModelId(model);          // select the freshly pulled model
+      await refresh(baseUrl);     // and re-list so it appears in the picker
     } catch (e) {
       if (!controller.signal.aborted) setPullError(e.message || 'Pull failed.');
     } finally {
