@@ -5,8 +5,8 @@
 // makes, the query-builder chains the services use, and the SQL RPCs
 // (redeem_access_code, append_chat_event, complete_conversation,
 // attach_conversation_to_session, complete_session_conversation as of
-// migrations 0003-0007), plus one row-level rule from 0006: an update to a
-// conversation only reaches the caller's own open chat.
+// migrations 0003-0008), plus two row-level rules from 0008: only investigators
+// read a study's row, and nobody updates a conversation directly.
 //
 // What it does NOT model: the rest of row-level security. The policies are
 // tested against real Postgres in supabase/__tests__/migrations.test.js. Treat a
@@ -142,7 +142,7 @@ export function createFakeSupabase({ maxRows = 1000 } = {}) {
   function embed(table, columns, row) {
     const out = clone(row);
     if (table === 'study_members' && /studies\(\*\)/.test(columns)) {
-      out.studies = clone(tables.studies.find((s) => s.id === row.study_id) || null);
+      out.studies = clone(tables.studies.find((s) => s.id === row.study_id && isInvestigator(s.id)) || null);
     }
     return out;
   }
@@ -176,8 +176,8 @@ export function createFakeSupabase({ maxRows = 1000 } = {}) {
     }
 
     if (q.op === 'update') {
-      // 0006: an auditor updates only their own conversation, while it's open.
-      const allowed = table === 'conversations' ? (r) => r.auditor_id === uid() && r.state === 'chat' : () => true;
+      // 0008: nobody rewrites a saved conversation.
+      const allowed = () => table !== 'conversations';
       const targets = rows.filter((r) => match(r) && allowed(r));
       for (const t of targets) {
         const next = { ...t, ...clone(q.payload) };
@@ -195,6 +195,7 @@ export function createFakeSupabase({ maxRows = 1000 } = {}) {
     }
 
     let result = rows.filter(match);
+    if (table === 'studies') result = result.filter((r) => isInvestigator(r.id)); // 0008
     if (q.order.length) {
       result = [...result].sort((a, b) => q.order.reduce((d, { col, ascending }) => (
         d || ((a[col] > b[col]) - (a[col] < b[col])) * (ascending ? 1 : -1)
@@ -205,12 +206,34 @@ export function createFakeSupabase({ maxRows = 1000 } = {}) {
     return shape(result.map((r) => embed(table, q.columns, r)), q.mode);
   }
 
-  // --- RPCs (mirror migrations 0003-0007) -----------------------------------
+  // --- RPCs (mirror migrations 0003-0008) -----------------------------------
+  const isInvestigator = (studyId) => tables.studies.some((s) => s.id === studyId && s.owner_id === uid())
+    || tables.study_members.some((m) => m.study_id === studyId && m.user_id === uid() && m.role === 'investigator');
+  const acceptsChat = (studyId) => isInvestigator(studyId) || tables.studies.find((s) => s.id === studyId)?.status === 'open';
+
   const rpcs = {
+    get_participant_study({ p_study_id }) {
+      const study = tables.studies.find((s) => s.id === p_study_id);
+      if (!study || !tables.study_members.some((m) => m.study_id === p_study_id && m.user_id === uid())) return null;
+      const config = clone(study.config);
+      const relayRunsModel = config.models?.[0]?.provider !== 'webllm';
+      if (relayRunsModel) {
+        for (const m of config.models || []) { delete m.systemPrompt; delete m.baseUrl; }
+        if (config.conversationControl) delete config.conversationControl.seedPrompt;
+      }
+      const version = tables.study_config_versions.find((v) => v.study_id === p_study_id
+        && JSON.stringify(v.config) === JSON.stringify(study.config));
+      config.participantCopy = { relayRunsModel, configHash: version?.config_hash ?? 'md5-fake' };
+      if (!tables.conversations.some((c) => c.study_id === p_study_id && c.auditor_id === uid() && c.state === 'complete')) delete config.completion;
+      return { id: study.id, title: study.title, description: study.description, status: study.status, created_at: study.created_at, config };
+    },
+
     redeem_access_code({ p_code }) {
       if (!uid()) throw pgError('P0001', 'Not authenticated');
       const code = tables.access_codes.find((c) => c.code === String(p_code).toUpperCase());
       if (!code) throw pgError('P0001', 'Invalid access code');
+      const joined = tables.studies.find((s) => s.id === code.study_id);
+      if (joined?.status === 'open' && tables.study_members.some((m) => m.study_id === code.study_id && m.user_id === uid() && m.role === 'auditor')) return code.study_id; // 0008
       if (code.expires_at && new Date() > new Date(code.expires_at)) throw pgError('P0001', 'This access code has expired');
       if (code.max_uses != null && code.uses >= code.max_uses) throw pgError('P0001', 'This access code has reached its use limit');
       const study = tables.studies.find((s) => s.id === code.study_id);
@@ -231,6 +254,9 @@ export function createFakeSupabase({ maxRows = 1000 } = {}) {
       if (!conv) throw pgError('P0001', 'Conversation not found or not yours');
       if (p_event?.id && (conv.chat_events || []).some((e) => e.id === p_event.id)) return null; // 0007
       if (conv.state !== 'chat') throw pgError('P0001', 'This conversation has ended; it can no longer be changed');
+      if (['new_user_message', 'edit_message', 'restart_chat'].includes(p_event?.type) && !acceptsChat(conv.study_id)) { // 0008
+        throw pgError('P0001', 'This study is closed, so no more messages can be sent');
+      }
       conv.chat_events = [...(conv.chat_events || []), clone(p_event)];
       if (p_state != null) conv.state = p_state;
       conv.updated_at = now();
