@@ -14,7 +14,6 @@ import { createConversationHandler } from './tools/ConversationHandler';
 import { createReplayStore } from './tools/stores/MemoryStore';
 import { SessionProvider } from './session/SessionContext';
 import ChatBox from './components/ChatBox/ChatBox';
-import ErrorDialog from './components/ErrorDialog';
 import ChatTimerSystem, { timerStorageKeys } from './tools/ChatTimerSystem';
 import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from './tools/principles';
 import { Typography } from './components/ui/layout';
@@ -78,8 +77,6 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
     const [activeConversation, setActiveConversation] = useState(null);
     const [error, setError] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
-    const [showAPIErrorDialog, setShowAPIErrorDialog] = useState(false);
-    const [apiErrorMessage, setApiErrorMessage] = useState(null);
     const [showTimerChatTimeUpDialog, setShowTimerChatTimeUpDialog] = useState(false);
 
     // What auditors see while chatting (study config: guidance).
@@ -183,17 +180,6 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
         initializeApp();
     }, [isViewOnly, viewOnlyData]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => {
-        const handleAPIError = (message) => {
-            setApiErrorMessage(message || null);
-            setShowAPIErrorDialog(true);
-        };
-        conversationHandler.registerOnError(handleAPIError);
-        return () => {
-            conversationHandler.unregisterOnError(handleAPIError);
-        };
-    }, [conversationHandler]);
-
     const updateAppStateBasedOnConversation = useCallback((conversationState) => {
         if (conversationState === STATE.CHAT) {
             setCurrentAppState(AppState.CHAT);
@@ -239,7 +225,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
     // The one place that decides whether the clock runs: only while the auditor
     // is chatting, with no tutorial or dialog in the way.
     const timerShouldRun = !isViewOnly && currentAppState === AppState.CHAT
-        && !tutorialOpen && !showTimerChatTimeUpDialog && !showAPIErrorDialog;
+        && !tutorialOpen && !showTimerChatTimeUpDialog;
     useEffect(() => {
         if (timerShouldRun) timerSystem.resume();
         else timerSystem.pause();
@@ -298,11 +284,6 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
 
     const shouldShowSidebar = currentAppState !== AppState.AUDIT;
 
-    const handleCloseErrorDialog = () => {
-        setShowAPIErrorDialog(false);
-        setApiErrorMessage(null);
-    };
-
     const handleCloseTimerChatTimeUpDialog = () => {
         setShowTimerChatTimeUpDialog(false);
         handleEndChat();
@@ -326,14 +307,6 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
                     </Button>
                 </Alert>
             )}
-            <ErrorDialog
-                open={showAPIErrorDialog}
-                onClose={handleCloseErrorDialog}
-                title="The chatbot couldn't reply"
-                message={apiErrorMessage
-                    || "The chatbot couldn't answer that message. You can try again, or end the conversation with 'End Conversation & Start Reporting'."}
-            />
-
             {!isViewOnly && currentAppState === AppState.CHAT && showTimerChatTimeUpDialog && (
                 <ChatPage
                     {...{

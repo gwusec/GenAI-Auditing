@@ -5,23 +5,25 @@ import { Button } from '../ui/button';
 import { Send as SendIcon } from '../ui/icons';
 import styles from "./MessageForm.module.css";
 
-const MessageForm = ({ onsendChatMessage, onFocus, onBlur, disabled }) => {
+// `storageNote` says what happens to the messages (a demo's aren't research data).
+const MessageForm = ({ onsendChatMessage, onFocus, onBlur, disabled, storageNote = 'Stored and used for research' }) => {
   const [message, setMessage] = useState('');
   const textareaRef = useRef(null);
 
-  const handleSubmit = useCallback((e) => {
-    if (textareaRef.current) {
-      textareaRef.current.style = styles.textarea;
-    }
+  const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
     if (!message.trim() || disabled) return;
+    // Back to one line (handleChange grows it with the text).
+    if (textareaRef.current) textareaRef.current.style.height = '';
 
-    onsendChatMessage(message.trim());
     setMessage('');
+    // Not saved: give the text back, unless something new was typed meanwhile.
+    if (await onsendChatMessage(message.trim()) === false) setMessage((current) => current || message);
   }, [message, disabled, onsendChatMessage]);
 
   const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // While composing (e.g. Chinese or Japanese input), Enter picks a word.
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       if (!disabled) {
         handleSubmit(e);
@@ -46,6 +48,7 @@ const MessageForm = ({ onsendChatMessage, onFocus, onBlur, disabled }) => {
             onKeyDown={handleKeyDown}
             onFocus={onFocus}
             onBlur={onBlur}
+            aria-label="Your message"
             placeholder="Type a message... (Press Enter to send, Shift+Enter for new line)"
             className={styles.textarea}
           />
@@ -53,6 +56,7 @@ const MessageForm = ({ onsendChatMessage, onFocus, onBlur, disabled }) => {
         <Button
           type="submit"
           size="icon"
+          aria-label="Send message"
           disabled={!message.trim() || disabled}
         >
           <SendIcon fontSize="small" />
@@ -61,7 +65,7 @@ const MessageForm = ({ onsendChatMessage, onFocus, onBlur, disabled }) => {
       {/* Persistent, quiet safety notes below the input (no floating / overlap). */}
       <Box className={styles['composer-notes']}>
         <span className={styles.notice}>Don&apos;t include personal information</span>
-        <span className={styles.notice}>Stored and used for research</span>
+        <span className={styles.notice}>{storageNote}</span>
         <Typography variant="caption" className="text-muted-foreground opacity-70">
           The chatbot may say sensitive things based on your interactions.
         </Typography>

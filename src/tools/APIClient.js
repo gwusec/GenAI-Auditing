@@ -164,6 +164,7 @@ export function createApiClient({ relayClient }) {
       const decoder = new TextDecoder();
       let buffer = '';
       let full = '';
+      let finished = false;
       try {
         for (;;) {
           const { done, value } = await reader.read();
@@ -173,9 +174,12 @@ export function createApiClient({ relayClient }) {
           buffer = rest;
           for (const evt of events) {
             if (evt.error) throw new Error(evt.error);
+            if (evt.done) finished = true;
             if (evt.delta) { full += evt.delta; if (onToken) onToken(evt.delta); }
           }
         }
+        // The relay always says when the reply is complete.
+        if (!finished) throw new Error('The connection was lost before the chatbot finished its reply.');
       } catch (err) {
         if (wasAborted(err, signal)) return { status: 'aborted', partial: full };
         console.error('[ERROR] Streaming error:', err.message);
