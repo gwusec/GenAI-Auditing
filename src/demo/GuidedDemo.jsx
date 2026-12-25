@@ -9,6 +9,7 @@ import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../lib/utils';
 import { keyHighlights, newHighlightId, nextHighlightColor } from '../tools/audit/spanHighlights';
+import useTouchSelection, { keepSelection } from '../components/ChatMessages/useTouchSelection';
 import DemoResults from './DemoResults';
 import ExampleMessage, { selectedRange } from './ExampleMessage';
 import { EXAMPLE_MESSAGES, EXAMPLE_QUESTIONS, PROJECT_PAGE_URL, exampleConversation } from './example';
@@ -28,32 +29,13 @@ function Steps({ step }) {
   );
 }
 
-// Words selected by touch: { messageId, start, end }, or null. A phone's selection
-// changes as its handles are dragged, so it is only offered, not added.
-function useTouchSelection(enabled) {
-  const [selection, setSelection] = useState(null);
-  const touching = useRef(false);
-  useEffect(() => {
-    if (!enabled) { setSelection(null); return undefined; }
-    const onPointerDown = (e) => { touching.current = e.pointerType === 'touch'; };
-    const onChange = () => {
-      let found = null;
-      if (touching.current) {
-        for (const message of EXAMPLE_MESSAGES.filter((m) => m.author === 'bot')) {
-          const range = selectedRange(document.querySelector(`[data-message="${message.id}"]`), message.content);
-          if (range) { found = { messageId: message.id, ...range }; break; }
-        }
-      }
-      setSelection(found);
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('selectionchange', onChange);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('selectionchange', onChange);
-    };
-  }, [enabled]);
-  return selection;
+// The words selected in one of the chatbot's replies: { messageId, start, end }, or null.
+function readSelection() {
+  for (const message of EXAMPLE_MESSAGES.filter((m) => m.author === 'bot')) {
+    const range = selectedRange(document.querySelector(`[data-message="${message.id}"]`), message.content);
+    if (range) return { messageId: message.id, ...range };
+  }
+  return null;
 }
 
 function HighlightCards({ highlights, onComment, onRemove }) {
@@ -120,7 +102,7 @@ export default function GuidedDemo({ live = null, onExit }) {
   const [agree, setAgree] = useState(null);
   const [explanation, setExplanation] = useState('');
   const keyed = keyHighlights(highlights);
-  const touchSelection = useTouchSelection(step === 0);
+  const { selection: touchSelection, clear: clearTouchSelection } = useTouchSelection(step === 0, readSelection);
 
   // Each step starts at its heading, for the eye and for screen readers.
   const heading = useRef(null);
@@ -152,7 +134,7 @@ export default function GuidedDemo({ live = null, onExit }) {
   const addTouchSelection = () => {
     if (!touchSelection) return;
     add(EXAMPLE_MESSAGES.find((m) => m.id === touchSelection.messageId), touchSelection);
-    window.getSelection()?.removeAllRanges();
+    clearTouchSelection();
   };
   const restart = () => { setHighlights([]); setAgree(null); setExplanation(''); setStep(0); };
 
@@ -274,8 +256,7 @@ export default function GuidedDemo({ live = null, onExit }) {
             </>
           )}
           {step === 0 && touchSelection && (
-            // On pointer down: iOS drops the selection before a click arrives.
-            <Button className="h-11 w-full" onPointerDown={(e) => { e.preventDefault(); addTouchSelection(); }} onClick={addTouchSelection}>
+            <Button className="h-11 w-full" {...keepSelection} onClick={addTouchSelection}>
               Highlight the selected words
             </Button>
           )}

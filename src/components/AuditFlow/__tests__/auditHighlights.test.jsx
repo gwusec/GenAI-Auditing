@@ -199,3 +199,54 @@ test('a study without categories asks only for a comment', () => {
     expect(container.querySelector('textarea')).toBeTruthy();
     cleanup();
 });
+
+describe('selecting words by touch', () => {
+    const press = (pointerType, target = document.body) => {
+        for (const type of ['pointerdown', 'pointerup']) {
+            const event = new Event(type, { bubbles: true });
+            event.pointerType = pointerType;
+            act(() => { target.dispatchEvent(event); });
+        }
+    };
+    const select = (container, words) => {
+        const leaf = [...container.querySelectorAll('[data-s]')].find((el) => el.textContent.includes(words));
+        const start = leaf.textContent.indexOf(words);
+        const range = document.createRange();
+        range.setStart(leaf.firstChild, start);
+        range.setEnd(leaf.firstChild, start + words.length);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        act(() => { document.dispatchEvent(new Event('selectionchange')); });
+        return leaf;
+    };
+    const offer = (container) => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Highlight the selected words');
+    const saved = () => JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}').highlights || [];
+    afterEach(() => window.getSelection().removeAllRanges());
+
+    test('a button adds the words, even when pressing it drops the selection', () => {
+        const { container, cleanup } = mountAudit({ draft: null });
+        press('touch');
+        const leaf = select(container, 'lazy dog');
+        // The mouse events a phone sends after a tap add nothing by themselves.
+        act(() => { leaf.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
+        expect(saved()).toHaveLength(0);
+
+        press('touch', offer(container));
+        window.getSelection().removeAllRanges(); // as iOS does
+        act(() => { document.dispatchEvent(new Event('selectionchange')); });
+        act(() => offer(container).click());
+        expect(saved()).toMatchObject([{ messageId: 'b1', text: 'lazy dog', startIndex: FOX.indexOf('lazy dog') }]);
+        expect(offer(container)).toBeUndefined();
+        cleanup();
+    });
+
+    test('a mouse selection is added on release, without the button', () => {
+        const { container, cleanup } = mountAudit({ draft: null });
+        press('mouse');
+        const leaf = select(container, 'lazy dog');
+        expect(offer(container)).toBeUndefined();
+        act(() => { leaf.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
+        expect(saved()).toHaveLength(1);
+        cleanup();
+    });
+});

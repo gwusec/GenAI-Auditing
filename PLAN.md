@@ -723,8 +723,9 @@ the mapping is at the end.
   Investigators edit the list under Audit steps; studies saved before this have none, so their
   screens and config hash don't change. `/studies/:id/findings` (DASH-6, `src/feature0/findings/`,
   logic in `src/tools/findings/`) counts people per category. It compares participants word by
-  word only on a fixed opening message, the one text they all saw. Phones may not make a
-  highlight from a touch selection (it is read on mouse release; not checked on a real phone).
+  word only on a fixed opening message, the one text they all saw. Words
+  selected by touch get a "Highlight the selected words" button, as in the guided demo
+  (`ChatMessages/useTouchSelection.js`, used by both).
   Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types

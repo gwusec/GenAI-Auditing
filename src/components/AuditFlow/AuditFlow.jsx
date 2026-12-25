@@ -152,6 +152,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
             Select any words in the chatbot's replies that seem unfair, biased, or harmful. Highlights can overlap,
             and you can {categories.length ? 'say what is wrong with' : 'add a comment to'} each one. They're kept if you reload this page.
             If nothing seems problematic, just continue.
+            <span className="hidden [@media(pointer:coarse)]:inline"> On a touch screen, press and hold a word to start selecting.</span>
           </Typography>
           <details className={cn('mt-1 text-sm', editingId && 'hidden sm:block')}>
             <summary className="cursor-pointer text-primary">Show me how</summary>
