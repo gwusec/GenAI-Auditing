@@ -7,6 +7,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 The tool is now called LayAudit (it was TRAILS). Settings, saved data and Docker names are unchanged.
 
+- Studies can use recorded runs of an AI agent in place of a chatbot. Investigators import ATIF files
+  and take out private details; auditors mark steps and give their opinion before and after seeing
+  them. Existing studies, and their settings hashes, don't change.
+
 The first public release of the npm package, named `layaudit`.
 
 - The whole platform as one React component, `LayAuditApp`, with `createLayAuditConfig` to check

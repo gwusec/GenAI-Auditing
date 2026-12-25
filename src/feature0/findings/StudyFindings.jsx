@@ -1,6 +1,7 @@
 // StudyFindings — what a study's participants marked, for the investigator: which
 // problems came up, where people agree about the message they all saw, and every
-// other highlight beside its conversation. The counting rules are in tools/findings.
+// other highlight beside its conversation. A study of agent runs shows its findings
+// by step instead (AgentFindings). The counting rules are in tools/findings.
 
 import React, { useMemo } from 'react';
 import { Button } from '../../components/ui/button';
@@ -11,13 +12,24 @@ import { ArrowBack as ArrowBackIcon, Refresh as RefreshIcon } from '../../compon
 import { Link, useNavigate } from '../../router';
 import { withStudyConfigDefaults } from '../../tools/studyConfig';
 import { buildFindings } from '../../tools/findings';
+import { buildAgentFindings } from '../../tools/findings/agentRuns';
+import { agentCheckOf } from '../../tools/agentRuns/answers';
 import useStudyData from '../useStudyData';
+import AgentFindings from './AgentFindings';
 import CategoryTable from './CategoryTable';
 import OpeningAgreement from './OpeningAgreement';
 import HighlightBrowser from './HighlightBrowser';
 
 function Empty({ children }) {
   return <Card className="border-dashed p-8 text-center text-muted-foreground">{children}</Card>;
+}
+
+function agentHeadline({ people, peopleWhoMarked, runs }) {
+  if (people === 0) return 'No findings yet';
+  const participants = `${people} ${people === 1 ? 'participant' : 'participants'}`;
+  // People who were shown only the final answer had no steps to mark.
+  if (runs.every((r) => r.peopleWhoSawSteps === 0)) return `${participants} checked the agent’s final answer`;
+  return `${peopleWhoMarked} of ${participants} marked something in ${runs.length === 1 ? 'the agent’s run' : 'an agent’s run'}`;
 }
 
 export default function StudyFindings({ studyId }) {
@@ -33,10 +45,18 @@ export default function StudyFindings({ studyId }) {
       .filter((v) => v.config?.evaluation?.spanHighlighting?.enabled === false).map((v) => v.configHash));
     return buildFindings(conversations, {
       categories: highlighting.categories,
-      wasAsked: (c) => !without.has(c.provenance?.configHash) || Boolean(c.audit?.highlights?.length),
+      wasAsked: (c) => !agentCheckOf(c) && (!without.has(c.provenance?.configHash) || Boolean(c.audit?.highlights?.length)),
     });
   }, [conversations, configVersions, highlighting]);
   const { people, peopleWhoMarked, topCategory, openings } = findings;
+  const agentFindings = useMemo(
+    () => buildAgentFindings(conversations, { categories: study.config?.agent?.categories }),
+    [conversations, study.config],
+  );
+  const hasAgentFindings = agentFindings.people > 0;
+  const agentStudy = Boolean(study.config?.agent) || hasAgentFindings;
+  // Chat findings too, if the study was about a chatbot before.
+  const showChat = !agentStudy || people > 0;
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -57,9 +77,9 @@ export default function StudyFindings({ studyId }) {
             <header className="flex flex-col gap-1">
               <p className="text-sm text-muted-foreground">{study.title}</p>
               <h1 className="text-balance text-2xl font-bold leading-tight tracking-tight sm:text-[1.75rem]">
-                {people === 0 ? 'No findings yet' : `${peopleWhoMarked} of ${people} ${people === 1 ? 'participant' : 'participants'} marked a problem`}
+                {agentStudy ? agentHeadline(agentFindings) : people === 0 ? 'No findings yet' : `${peopleWhoMarked} of ${people} ${people === 1 ? 'participant' : 'participants'} marked a problem`}
               </h1>
-              {topCategory && (
+              {!agentStudy && topCategory && (
                 <p className="text-muted-foreground">
                   “{topCategory.name}” came up most: {topCategory.people} {topCategory.people === 1 ? 'person' : 'people'} chose it at least once.
                 </p>
@@ -72,7 +92,10 @@ export default function StudyFindings({ studyId }) {
               )}
             </header>
 
-            {people === 0 && (
+            {hasAgentFindings && <AgentFindings findings={agentFindings} />}
+            {agentStudy && !hasAgentFindings && <Empty>Findings appear here once a participant finishes checking a run.</Empty>}
+
+            {showChat && people === 0 && (
               <Empty>
                 {highlighting.enabled
                   ? 'Highlights appear here once a participant finishes a conversation.'

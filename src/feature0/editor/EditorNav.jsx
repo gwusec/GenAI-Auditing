@@ -5,7 +5,7 @@ import React, { useEffect, useRef } from 'react';
 import { Check } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
 import { cn } from '../../lib/utils';
-import { EDITOR_GROUPS, EDITOR_SECTIONS } from './sections';
+import { EDITOR_GROUPS, sectionsFor } from './sections';
 
 /**
  * What the menu shows beside a section: its problem count, "Off" for a turned-off
@@ -51,7 +51,7 @@ export default function EditorNav({ current, issues, draft, onSelect }) {
               {g.label}
             </p>
             <ul className="flex gap-1 md:flex-col">
-              {EDITOR_SECTIONS.filter((s) => s.group === g.id).map((s) => (
+              {sectionsFor(draft.config).filter((s) => s.group === g.id).map((s) => (
                 <li key={s.id}>
                   <button
                     type="button"

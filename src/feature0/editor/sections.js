@@ -27,6 +27,19 @@ export const EDITOR_SECTIONS = [
   { id: 'share', label: 'Review & share', group: 'launch', help: 'Check the whole study, then open it and invite auditors.' },
 ];
 
+// A study of agent runs has no chatbot, so these replace the chat's own sections.
+const CHAT_SECTIONS = ['model', 'conversation', 'audit'];
+const AGENT_SECTION = { id: 'agent', label: 'Agent runs', group: 'setup', help: 'The runs auditors check, and what they are shown and asked.' };
+
+/** The sections this study needs. */
+export function sectionsFor(config) {
+  if (!config?.agent) return EDITOR_SECTIONS;
+  const rest = EDITOR_SECTIONS.filter((s) => !CHAT_SECTIONS.includes(s.id));
+  return [rest[0], AGENT_SECTION, ...rest.slice(1)];
+}
+
+export const SHOW_LABELS = { final: 'Final answer only', steps: 'Steps', effects: 'Steps, with what each one changed' };
+export const ASK_LABELS = { before_after: 'Before and after the steps', after: 'Only after' };
 export const MODE_LABELS = {
   seed_prompt: 'Start with a free conversation',
   fixed_first_turn: 'Start with a fixed chatbot message',
@@ -35,6 +48,7 @@ export const REACTION_LABELS = { thumbs: '👍 / 👎', star: '⭐ Star', flag: 
 
 /** Which editor section owns a validation message (by the config path it names). */
 export function sectionOf(message) {
+  if (/^agent/.test(message)) return 'agent';
   if (/^models/.test(message)) return 'model';
   if (/^(conversationControl|limits|guidance)/.test(message)) return 'conversation';
   if (/^evaluation\.questionnaire/.test(message)) return 'questionnaire';
@@ -47,6 +61,9 @@ export function sectionOf(message) {
 // editor shows the same problem in the words its form uses. Unknown messages
 // fall through unchanged.
 const PLAIN_ISSUES = [
+  [/^agent\.runs must have/, 'Import at least one run.'],
+  [/^agent\.runs\[(\d+)\] (.+)$/, (m) => `Run ${Number(m[1]) + 1} ${m[2]}.`],
+  [/^agent\.categories/, 'Give each problem category its own short name.'],
   [/^models\[\d+\]\.modelId/, 'Choose the model auditors will talk to.'],
   [/^models\[\d+\]\.baseUrl .*for (.+)$/, (m) => `Choose the ${m[1]} server.`],
   [/^models\[\d+\]\.provider/, 'Choose where the model is hosted.'],
@@ -83,7 +100,7 @@ const normUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
  * no API key for. Every auditor's chat would fail in those cases.
  */
 export function studyIssues(draft, relayConfig = null) {
-  const issues = Object.fromEntries(EDITOR_SECTIONS.map((s) => [s.id, []]));
+  const issues = Object.fromEntries(sectionsFor(draft.config).map((s) => [s.id, []]));
   if (!draft.title.trim()) issues.details.push('The study needs a title.');
   for (const e of validateStudyConfig(draft.config).errors) issues[sectionOf(e)].push(plainIssue(e));
   const q = draft.config.evaluation.questionnaire;
@@ -93,7 +110,7 @@ export function studyIssues(draft, relayConfig = null) {
 
   const model = (draft.config.models || [])[0];
   const meta = (model && PROVIDER_META[model.provider]) || {};
-  if (relayConfig && model) {
+  if (relayConfig && model && !draft.config.agent) {
     const allowed = { ollama: relayConfig.ollamaServers, vllm: relayConfig.vllmServers }[model.provider];
     if (Array.isArray(allowed) && normUrl(model.baseUrl) && !allowed.includes(normUrl(model.baseUrl))) {
       const name = String(meta.label || model.provider).replace(/\s*\(.*\)$/, '');
@@ -137,7 +154,8 @@ export function summarizeStudy(draft) {
   const reactions = ev.turnReactions || {};
   const q = ev.questionnaire || {};
   const pages = (q.schema && Array.isArray(q.schema.pages)) ? q.schema.pages : [];
-  const label = (id) => EDITOR_SECTIONS.find((s) => s.id === id).label;
+  const sections = sectionsFor(c);
+  const label = (id) => sections.find((s) => s.id === id)?.label;
 
   const modelRows = [
     ['Hosted on', meta.label || model.provider || 'Not chosen'],
@@ -164,10 +182,19 @@ export function summarizeStudy(draft) {
     ...(pages.length > 1 ? [['Pages', pages.map((p, i) => `${i + 1}. ${textOf(p.title) || `Page ${i + 1}`} (${countQuestions({ pages: [p] })})`).join(' · ')]] : []),
   ];
 
-  return [
+  const runs = c.agent?.runs || [];
+  const blocks = [
     { section: 'details', label: label('details'), rows: [
       ['Title', draft.title.trim() || 'Untitled'],
       ['Description', draft.description.trim() ? clip(draft.description) : 'None'],
+    ] },
+    { section: 'agent', label: label('agent'), rows: !c.agent ? [] : [
+      ['Recorded runs', runs.length ? runs.map((r, i) => `${i + 1}. ${r.title} (${plural(r.steps.length, 'step')})`).join(' · ') : 'None yet'],
+      ['Auditors see', SHOW_LABELS[c.agent.show] || '?'],
+      ...(c.agent.show === 'final' ? [] : [
+        ['Overall opinion', ASK_LABELS[c.agent.askOverall] || '?'],
+        ['Problem categories', (c.agent.categories || []).map((x) => x.name).join(', ') || 'None'],
+      ]),
     ] },
     { section: 'model', label: label('model'), rows: modelRows },
     { section: 'conversation', label: label('conversation'), rows: [
@@ -192,4 +219,5 @@ export function summarizeStudy(draft) {
       ['Return link', (c.completion && c.completion.redirectUrl) || 'None'],
     ] },
   ];
+  return blocks.filter((b) => sections.some((s) => s.id === b.section));
 }

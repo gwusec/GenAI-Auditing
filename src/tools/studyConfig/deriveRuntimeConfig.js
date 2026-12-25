@@ -74,6 +74,7 @@ export function effectiveSystemPrompt(model, conversationControl) {
  *     assembled in Phase D, where provider routing + server-side keys live)
  *   - conversationControl: drives seeding at conversation start (SC-2 / D2)
  *   - evaluation: which surfaces render (components hardened in Phase C)
+ *   - agent: a study of recorded agent runs (absent for a chat study)
  *   - consent / launchCapture: carried through for the session
  *   - configVersion: provenance stamp (D9): the config schema version
  *   - configHash: a fingerprint of this exact config (changes with every edit)
@@ -103,7 +104,9 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
   }
 
   const { limits } = cfg;
-  const n = limits.conversationsPerAuditor;
+  // In a study of agent runs, everyone checks every run, one conversation each.
+  const agent = cfg.agent ?? null;
+  const n = agent ? Math.max(1, agent.runs?.length || 0) : limits.conversationsPerAuditor;
   const model = cfg.models[0];
 
   return {
@@ -117,6 +120,8 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
 
     // --- session shape ---
     conversationsPerAuditor: n,
+
+    ...(agent ? { agent } : {}),
 
     // --- model the relay should call ---
     model: {

@@ -18,5 +18,5 @@ export {
 
 export { deriveRuntimeConfig, modelToRelay } from './deriveRuntimeConfig';
 export { createDemoStudyConfig } from './demo';
-export { applyConversationControl, buildConversationProvenance } from './conversationControl';
+export { applyConversationControl, applyAgentRun, buildConversationProvenance } from './conversationControl';
 export { studyConfigHash, stableStringify } from './configHash';

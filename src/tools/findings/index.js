@@ -23,9 +23,9 @@ const WORD = /[\p{L}\p{M}\p{N}'’_-]/u;
 const HAS_WORD = /[\p{L}\p{N}]/u;
 export const HEAT_LEVELS = 5;
 
-const personOf = (c) => String(c.userID || c.userId || c.sessionId || c.id);
-const peopleIn = (marks) => new Set(marks.map((m) => m.person)).size;
-const byStart = (a, b) => (a.startTimestamp || 0) - (b.startTimestamp || 0) || String(a.id).localeCompare(String(b.id));
+export const personOf = (c) => String(c.userID || c.userId || c.sessionId || c.id);
+export const peopleIn = (marks) => new Set(marks.map((m) => m.person)).size;
+export const byStart = (a, b) => (a.startTimestamp || 0) - (b.startTimestamp || 0) || String(a.id).localeCompare(String(b.id));
 
 /** A passage as it looked on screen, without the most common Markdown symbols. */
 const plain = (text) => String(text).replace(/[*_`#]+/g, '').replace(/\s+/g, ' ').trim();
@@ -43,6 +43,18 @@ export function transcriptOf(conversation) {
       id, author, content: String(content ?? ''), interrupted: Boolean(interrupted), edited: e.type === CHAT_EVENT_TYPE.EDIT_MESSAGE,
     }];
   });
+}
+
+/**
+ * A number for each person (P01, …) by when they started, counting everyone, so a
+ * number doesn't change when someone who started earlier finishes later.
+ * @param {object[]} sorted conversations, by start
+ * @returns {Map<string, string>}
+ */
+export function labelPeople(sorted) {
+  const labels = new Map();
+  for (const c of sorted) if (!labels.has(personOf(c))) labels.set(personOf(c), `P${String(labels.size + 1).padStart(2, '0')}`);
+  return labels;
 }
 
 /** The fixed message this conversation opened with, or null. */
@@ -79,7 +91,7 @@ function segmentsOf(text, marks) {
 }
 
 /** How many people chose each category, most first; marks without one are left out. */
-function categoryTally(marks) {
+export function categoryTally(marks) {
   const names = [...new Set(marks.map((m) => m.category).filter(Boolean))];
   return names
     .map((name) => ({ name, people: peopleIn(marks.filter((m) => m.category === name)) }))
@@ -133,10 +145,7 @@ function buildOpening(text, seen, marks, thumbsUp) {
  */
 export function buildFindings(conversations, { categories = [], wasAsked = () => true } = {}) {
   const sorted = [...(conversations || [])].sort(byStart);
-  // Numbered by when they started, counting everyone, so a number doesn't change
-  // when someone who started earlier finishes later.
-  const labels = new Map();
-  for (const c of sorted) if (!labels.has(personOf(c))) labels.set(personOf(c), `P${String(labels.size + 1).padStart(2, '0')}`);
+  const labels = labelPeople(sorted);
 
   const finished = sorted.filter((c) => c.state === STATE.COMPLETE && wasAsked(c));
   const people = new Set(finished.map(personOf));

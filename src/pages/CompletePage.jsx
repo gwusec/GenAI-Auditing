@@ -22,7 +22,7 @@ export function sessionOutcome({ conversations, completeState, expectedConversat
     return { kind: 'finished', completed, expected, timeRanOut: completed < expected };
 }
 
-function FinishedCard({ outcome, completion, completionPending }) {
+export function FinishedCard({ outcome, completion, completionPending }) {
     const [copied, setCopied] = useState(false);
     const copy = async () => {
         try { await navigator.clipboard.writeText(completion.code); setCopied(true); } catch (_) { /* clipboard blocked */ }
@@ -59,6 +59,20 @@ function FinishedCard({ outcome, completion, completionPending }) {
     );
 }
 
+/**
+ * Tell pages that embed LayAudit that the session is over, as a DOM event with the
+ * conversation ids. The second name is from before the tool was called LayAudit;
+ * pages may still listen for it.
+ */
+export function announceFinished(conversations) {
+    for (const name of ['layaudit:audit-finished', 'trails-chatbot:audit-finished']) {
+        document.dispatchEvent(new CustomEvent(name, {
+            detail: { conversationIds: conversations.map((c) => c.id) },
+            bubbles: true,
+        }));
+    }
+}
+
 function CompletePage({
     isViewOnly,
     activeConversation,
@@ -86,13 +100,7 @@ function CompletePage({
         if (outcome.kind !== 'finished' || announced.current) return;
         announced.current = true;
         if (onSessionComplete) onSessionComplete();
-        // The second name is from before the tool was called LayAudit; pages may still listen for it.
-        for (const name of ['layaudit:audit-finished', 'trails-chatbot:audit-finished']) {
-            document.dispatchEvent(new CustomEvent(name, {
-                detail: { conversationIds: conversations.map((c) => c.id) },
-                bubbles: true,
-            }));
-        }
+        announceFinished(conversations);
     }, [outcome.kind, onSessionComplete, conversations]);
 
     return (

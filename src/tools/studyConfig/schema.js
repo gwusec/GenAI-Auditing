@@ -11,6 +11,7 @@
 import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from '../principles';
 import { legacySurveyToSurveyJS } from '../audit/legacySurvey';
 import { categoryProblems, defaultCategories } from '../audit/categories';
+import { agentProblems } from '../agentRuns/run';
 
 /** Bump on any breaking change to the shape. Stamped onto sessions/conversations. */
 export const STUDY_CONFIG_SCHEMA_VERSION = 1;
@@ -109,6 +110,8 @@ export function createDefaultStudyConfig() {
   };
 }
 
+const CHAT_ONLY_PROBLEM = /^(models|multiple models|conversationControl|limits|guidance|each guidance|evaluation\.(turnReactions|spanHighlighting))/;
+
 const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.trim().length > 0;
@@ -161,6 +164,10 @@ export function withStudyConfigDefaults(partial = {}) {
   if (Object.keys(p).length > 0 && !p.evaluation?.spanHighlighting?.categories) {
     delete merged.evaluation.spanHighlighting.categories;
   }
+
+  // A study of an agent's runs instead of a chatbot (tools/agentRuns/run.js). Left
+  // out when absent, so the config hash of every other study stays as it was.
+  if (p.agent != null) merged.agent = p.agent;
 
   // MIGRATION: studies authored with the retired in-app survey builder stored
   // their questionnaire as `surveyQuestions`. Carry it over as a SurveyJS schema
@@ -349,6 +356,14 @@ export function validateStudyConfig(config) {
   if (config.launchCapture != null &&
       (!isPlainObject(config.launchCapture) || typeof config.launchCapture.enabled !== 'boolean')) {
     err('launchCapture.enabled must be a boolean');
+  }
+
+  // agent (optional). Such a study has no chat, so its chat settings are never used
+  // and can't stop it from opening.
+  if (config.agent != null) {
+    const kept = errors.filter((m) => !CHAT_ONLY_PROBLEM.test(m));
+    errors.length = 0;
+    errors.push(...kept, ...agentProblems(config.agent));
   }
 
   // Note: study lifecycle (draft|open|closed) is NOT part of StudyConfig — it lives on

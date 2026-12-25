@@ -29,6 +29,7 @@ import { timerStorageKeys } from '../tools/ChatTimerSystem';
 import useLiveDemo from '../demo/useLiveDemo';
 
 const AuditSession = lazyScreen(() => import('../AuditSession'));
+const AgentRunSession = lazyScreen(() => import('../AgentRunSession'));
 const GuidedDemo = lazyScreen(() => import('../demo/GuidedDemo'));
 const LiveDemoIntro = lazyScreen(() => import('../demo/LiveDemoIntro'));
 const LiveDemoServerIntro = lazyScreen(() => import('../demo/LiveDemoServerIntro'));
@@ -135,10 +136,12 @@ function StudySession({ appProps, onExit }) {
     );
   }
 
+  // A study of recorded agent runs has no chat: it has a session of its own.
+  const Session = runtimeConfig.agent ? AgentRunSession : AuditSession;
   return (
     <>
       <ExitBar label="Exit" onExit={onExit} confirm={!previewMode && session?.status !== 'complete'} />
-      <AuditSession
+      <Session
         {...appProps}
         key={`${activeStudyId}:${user.id}`}
         store={backend.conversations}

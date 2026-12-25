@@ -122,6 +122,14 @@ a reload. The study's findings page shows which problems people marked, where th
 agree on a shared opening message, and each marked conversation. The investigator downloads
 the data (CSV or JSON) from the study's data page.
 
+**Checking an AI agent instead of a chatbot.** Under "Details", an investigator can choose
+"An AI agent that does tasks" and import recorded runs as [ATIF](https://github.com/harbor-framework/atif)
+files (version 1 or 2). They check each step, take out private details and put what each
+step changed into plain words; only that checked version is saved. Auditors compare the task,
+what the agent said and what it did, mark steps, and say whether it did the task and whether
+it did something it shouldn't, before and after seeing the steps. The code is in
+`src/tools/agentRuns/`, `src/components/AgentRun/` and `src/AgentRunSession.jsx`.
+
 **Relay.** The frontend never calls a provider directly. It POSTs to the relay (`server/`),
 which resolves the provider key from its own environment, applies the study's system prompt
 and decoding settings, forwards to the model (Ollama, vLLM or a cloud provider) and returns

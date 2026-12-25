@@ -6,7 +6,7 @@
 
 import { CHAT_EVENT_TYPE, STATE, ChatEvent, Conversation, Message } from './models';
 import { EventEmitter } from 'events';
-import { applyConversationControl } from './studyConfig/conversationControl';
+import { applyAgentRun, applyConversationControl } from './studyConfig/conversationControl';
 import { makeReactionData } from './audit/reactions';
 import { isConversationClosedError } from './stores/ConversationStore';
 
@@ -217,6 +217,13 @@ export class ConversationHandler extends EventEmitter {
         }
         // Saved in one write, opening message included: saved messages can't be
         // changed afterwards.
+        await this.store.addConversation(conversation);
+        return conversation;
+    }
+
+    /** Create the conversation in which this participant checks one recorded agent run. */
+    async startAgentRun(run) {
+        const conversation = applyAgentRun(new Conversation(this.scope), this.config, run);
         await this.store.addConversation(conversation);
         return conversation;
     }

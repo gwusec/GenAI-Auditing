@@ -76,7 +76,7 @@ export default function StudyData({ studyId }) {
         <Typography variant="h5" className="mb-1 font-bold">{study.title}</Typography>
         <Typography variant="body2" color="text.secondary" className="mb-6">
           Collected data — the CSV/JSON has a row per participant session (recruitment ID, consent, progress), per conversation, per message and chat event, and per
-          observation (reaction, highlight, or questionnaire answer), each carrying the study-condition provenance.
+          observation (reaction, highlight, questionnaire answer, or marked step of an agent&apos;s run), each carrying the study-condition provenance.
           The config hash on each row tells data collected under different versions of the study config apart;
           Settings downloads the exact settings behind each hash.
         </Typography>
@@ -122,6 +122,7 @@ export default function StudyData({ studyId }) {
                 ['Observations', summary.observationCount],
                 ['Highlights', summary.highlightCount],
                 ['Text answers', summary.textResponseCount],
+                ...(study.config?.agent || summary.stepMarkCount > 0 ? [['Marked steps', summary.stepMarkCount]] : []),
               ].map(([label, n]) => (
                 <Grid item xs={6} sm={3} key={label}>
                   <Card className="p-4 text-center">

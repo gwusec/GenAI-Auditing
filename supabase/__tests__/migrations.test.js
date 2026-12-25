@@ -232,6 +232,24 @@ describe('0008: what participants can see and change', () => {
     await as('a1', 'insert into conversations (study_id, chat_events) values ($1, $2)', [study, '[{"id":"1"}]']);
   });
 
+  test('a study of agent runs: participants get the runs, and their first answers can\'t be changed', async () => {
+    const run = { id: 'r1', title: 'Trip', task: 'Reply', steps: [{ id: 's1', title: 'Sent it' }] };
+    const agent = { kind: 'recorded', show: 'effects', askOverall: 'before_after', categories: [], runs: [run] };
+    const id = await makeStudy({ ...CONFIG, agent }, 'PQR567');
+    expect((await copyFor('a1', id)).config.agent).toEqual(agent);
+    const opening = JSON.stringify([{ id: 'e1', type: 'agent_run', data: { kind: 'recorded', run } }]);
+    const conv = (await one('a1', 'insert into conversations (study_id, chat_events) values ($1, $2) returning id', [id, opening])).id;
+    const first = (did) => as('a1', 'select append_chat_event($1, $2, null)', [conv, JSON.stringify({ id: 'e2', type: 'agent_first_answers', data: { did } })]);
+    await first('yes');
+    await first('no'); // the same event again: the saved one stays
+    await append('a1', conv, 'end_chat', 'audit');
+    await as('a1', `select complete_conversation($1, '{"agent":{"marks":[]}}'::jsonb, null)`, [conv]);
+    const saved = await one('inv', 'select state, chat_events, audit from conversations where id = $1', [conv]);
+    expect(saved.state).toBe('complete');
+    expect(saved.chat_events.map((e) => e.data?.did)).toEqual([undefined, 'yes', undefined]);
+    expect(saved.audit.agent).toEqual({ marks: [] });
+  });
+
   test('closing the study stops new messages and conversations, but not finishing', async () => {
     const conv = await chat('a1');
     await append('a1', conv, 'new_user_message');

@@ -9,8 +9,8 @@ import {
   CATEGORY_DESCRIPTION_MAX, CATEGORY_NAME_MAX, MAX_CATEGORIES, defaultCategories, sameCategory,
 } from '../../tools/audit/categories';
 
-/** @param {{categories: Array<{name:string,description?:string}>, onChange: (list: object[]) => void}} props */
-export default function CategoryList({ categories, onChange }) {
+/** @param {{categories: Array<{name:string,description?:string}>, onChange: (list: object[]) => void, marks?: string}} props */
+export default function CategoryList({ categories, onChange, marks = 'highlights' }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const taken = categories.some((c) => sameCategory(c.name, name));
@@ -67,7 +67,7 @@ export default function CategoryList({ categories, onChange }) {
       )}
       {taken && name.trim() && <p role="status" className="text-sm text-destructive">“{name.trim()}” is already in the list.</p>}
       <p className="text-sm text-muted-foreground">
-        If you change this list during a study, highlights already made keep the category they were given.
+        If you change this list during a study, {marks} already made keep the category they were given.
       </p>
     </>
   );

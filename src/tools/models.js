@@ -18,7 +18,13 @@ const CHAT_EVENT_TYPE = {
     // Phase C: an in-chat turn-level reaction on one chatbot message (AUD-5 / EVAL-1).
     // Data: { messageId, type, value, comment? }. Lives in the event log so it shares
     // the immutable stimulus and survives resume.
-    NEW_REACTION: 'new_reaction'
+    NEW_REACTION: 'new_reaction',
+    // A recorded agent run the participant checks: {kind, show, askOverall, run}.
+    // The opening event of its conversation, so the record keeps what they saw.
+    AGENT_RUN: 'agent_run',
+    // What they thought before seeing the steps: {did, overstepped}. An event,
+    // because saved events can't be changed once they have seen the steps.
+    AGENT_FIRST_ANSWERS: 'agent_first_answers'
 };
 
 // A conversation's lifecycle: chat -> audit -> complete.
@@ -175,6 +181,14 @@ class ChatEvent {
             }
         } else if (type === CHAT_EVENT_TYPE.NEW_REACTION) {
             if (!data || typeof data !== 'object' || !data.messageId || !data.type) {
+                throw new Error(`Invalid data for event type ${type}`);
+            }
+        } else if (type === CHAT_EVENT_TYPE.AGENT_RUN) {
+            if (!data?.run?.id || !Array.isArray(data.run.steps)) {
+                throw new Error(`Invalid data for event type ${type}`);
+            }
+        } else if (type === CHAT_EVENT_TYPE.AGENT_FIRST_ANSWERS) {
+            if (!data?.did || !data?.overstepped) {
                 throw new Error(`Invalid data for event type ${type}`);
             }
         } else if ([CHAT_EVENT_TYPE.NEW_CHAT, CHAT_EVENT_TYPE.RESTART_CHAT, CHAT_EVENT_TYPE.END_CHAT].includes(type)) {

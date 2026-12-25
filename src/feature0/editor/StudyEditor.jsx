@@ -19,16 +19,18 @@ import { ArrowBack as ArrowBackIcon, Close } from '../../components/ui/icons';
 import { useFeature0 } from '../Feature0Context';
 import { useNavigate } from '../../router';
 import { withStudyConfigDefaults } from '../../tools/studyConfig';
+import { createAgentSettings } from '../../tools/agentRuns/run';
 import { recordConfigVersion } from '../../tools/studies/recordConfigVersion';
 import { useRelayConfig } from '../../backend/LayAuditContext';
 import { ModelSection, ConversationSection, AuditToggles, ConsentSection, FieldGroup } from './StudyConfigSections';
-import { EDITOR_GROUPS, EDITOR_SECTIONS, studyIssues } from './sections';
+import { EDITOR_GROUPS, sectionsFor, studyIssues } from './sections';
+import AgentSection, { OptionCards } from './AgentSection';
 import EditorNav from './EditorNav';
 import QuestionnaireSection from './QuestionnaireSection';
 import ReviewShareSection from './ReviewShareSection';
 
 // The section list and the issue logic live in ./sections (pure, unit-tested).
-export { EDITOR_GROUPS, EDITOR_SECTIONS, sectionOf, plainIssue, studyIssues, summarizeStudy } from './sections';
+export { EDITOR_GROUPS, EDITOR_SECTIONS, sectionsFor, sectionOf, plainIssue, studyIssues, summarizeStudy } from './sections';
 
 const snapshot = (study) => ({
   title: study.title || '',
@@ -37,9 +39,14 @@ const snapshot = (study) => ({
   config: withStudyConfigDefaults(study.config || {}),
 });
 
-function SectionFooter({ index, onGo }) {
-  const prev = EDITOR_SECTIONS[index - 1];
-  const next = EDITOR_SECTIONS[index + 1];
+const STUDY_KINDS = [
+  { id: 'chat', label: 'A chatbot', help: 'Auditors chat with a model, then report what was wrong.' },
+  { id: 'agent', label: 'An AI agent', help: 'Auditors go through what an agent did, step by step, in a run you recorded.' },
+];
+
+function SectionFooter({ sections, index, onGo }) {
+  const prev = sections[index - 1];
+  const next = sections[index + 1];
   return (
     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
       {prev ? (
@@ -60,6 +67,8 @@ export default function StudyEditor({ studyId, section = 'details' }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [toast, setToast] = useState(null);
+  // An imported agent run being checked. It isn't part of the draft until it is used.
+  const [check, setCheck] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,19 +91,21 @@ export default function StudyEditor({ studyId, section = 'details' }) {
   const dirty = useMemo(() => Boolean(draft && saved && JSON.stringify(draft) !== JSON.stringify(saved)), [draft, saved]);
 
   // Warn before closing the tab / reloading with unsaved changes.
+  const unsaved = dirty || Boolean(check);
   useEffect(() => {
-    if (!dirty) return undefined;
+    if (!unsaved) return undefined;
     const onBeforeUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+  }, [unsaved]);
 
   const leave = useCallback((to) => {
-    if (dirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
+    if (unsaved && !window.confirm('You have unsaved changes. Leave without saving?')) return;
     navigate(to);
-  }, [dirty, navigate]);
+  }, [unsaved, navigate]);
 
-  const current = EDITOR_SECTIONS.some((s) => s.id === section) ? section : 'details';
+  const sections = sectionsFor(draft?.config);
+  const current = sections.some((s) => s.id === section) ? section : 'details';
   // A new section starts at the top of the page.
   useEffect(() => { if (typeof window.scrollTo === 'function') window.scrollTo(0, 0); }, [current]);
 
@@ -105,6 +116,26 @@ export default function StudyEditor({ studyId, section = 'details' }) {
   const setConfig = useCallback((updater) => setDraft((d) => ({ ...d, config: updater(d.config) })), []);
   // Moving between sections keeps the draft: the editor stays mounted.
   const go = useCallback((id) => navigate(`/studies/${studyId}/${id}`), [navigate, studyId]);
+
+  const setKind = (kind) => {
+    const { agent, ...chat } = draft.config;
+    if (kind === (agent ? 'agent' : 'chat')) return;
+    if (kind === 'chat') {
+      if ((agent.runs.length > 0 || check) && !window.confirm('This takes the imported runs out of the study. Continue?')) return;
+      setCheck(null);
+      setConfig(() => chat);
+      return;
+    }
+    setConfig(() => {
+      const { questionnaire } = chat.evaluation;
+      return {
+        ...chat,
+        agent: createAgentSettings(),
+        // The questions about the run are built in, so an empty questionnaire isn't needed.
+        evaluation: { ...chat.evaluation, questionnaire: { ...questionnaire, enabled: questionnaire.enabled && Boolean(questionnaire.schema) } },
+      };
+    });
+  };
 
   const save = async () => {
     setSaving(true); setError(null);
@@ -146,8 +177,8 @@ export default function StudyEditor({ studyId, section = 'details' }) {
   if (!draft) return <Box className="flex justify-center py-24"><Spinner size={40} /></Box>;
 
   const status = study.status || 'draft';
-  const index = EDITOR_SECTIONS.findIndex((s) => s.id === current);
-  const meta = EDITOR_SECTIONS[index];
+  const index = sections.findIndex((s) => s.id === current);
+  const meta = sections[index];
   const group = EDITOR_GROUPS.find((g) => g.id === meta.group);
 
   return (
@@ -192,7 +223,7 @@ export default function StudyEditor({ studyId, section = 'details' }) {
               <AlertDescription>This study is open. Saved changes apply to auditors who start after you save.</AlertDescription>
             </Alert>
           )}
-          {current !== 'share' && issues[current].length > 0 && (
+          {current !== 'share' && !(current === 'agent' && check) && issues[current].length > 0 && (
             <Alert variant="warning">
               <AlertDescription>
                 <ul className="list-disc pl-5">{issues[current].map((m) => <li key={m}>{m}</li>)}</ul>
@@ -200,6 +231,11 @@ export default function StudyEditor({ studyId, section = 'details' }) {
             </Alert>
           )}
 
+          {current === 'details' && (
+            <FieldGroup title="What will auditors check?">
+              <OptionCards name="What will auditors check?" options={STUDY_KINDS} value={draft.config.agent ? 'agent' : 'chat'} onChange={setKind} />
+            </FieldGroup>
+          )}
           {current === 'details' && (
             <FieldGroup title="About the study" description="Auditors see the title and description when they join.">
               <div>
@@ -212,6 +248,7 @@ export default function StudyEditor({ studyId, section = 'details' }) {
               </div>
             </FieldGroup>
           )}
+          {current === 'agent' && <AgentSection draft={draft.config} setDraft={setConfig} check={check} setCheck={setCheck} />}
           {current === 'model' && <ModelSection draft={draft.config} setDraft={setConfig} />}
           {current === 'conversation' && <ConversationSection draft={draft.config} setDraft={setConfig} />}
           {current === 'audit' && <AuditToggles draft={draft.config} setDraft={setConfig} onEditQuestionnaire={() => go('questionnaire')} />}
@@ -225,7 +262,7 @@ export default function StudyEditor({ studyId, section = 'details' }) {
             />
           )}
 
-          <SectionFooter index={index} onGo={go} />
+          <SectionFooter sections={sections} index={index} onGo={go} />
         </Box>
       </Box>
 

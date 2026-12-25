@@ -3,6 +3,8 @@
 // Next, the questionnaire in its own section, and Review & share.
 
 import 'fake-indexeddb/auto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -20,6 +22,7 @@ const OLLAMA = 'http://localhost:11434';
 let container = null;
 let root = null;
 let studyId = null;
+let studies = null;
 
 async function openEditor(section, { questionnaire = getTemplate('fairness') } = {}) {
   const backend = {
@@ -41,6 +44,7 @@ async function openEditor(section, { questionnaire = getTemplate('fairness') } =
   config.evaluation.questionnaire.schema = questionnaire;
   const study = await backend.studies.createStudy(user.id, { title: 'Loan advice', config });
   studyId = study.id;
+  studies = backend.studies;
 
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -196,5 +200,57 @@ describe('the study editor', () => {
     await openEditor('nonsense');
     expect(heading()).toBe('Details');
     expect(studyId).toBeTruthy();
+  });
+});
+
+describe('a study of agent runs', () => {
+  const V1 = readFileSync(resolve(process.cwd(), 'src/tools/agentRuns/__tests__/fixtures/trip-email.v1.json'), 'utf8');
+  const type = (el, value) => act(async () => {
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const importText = async (text) => {
+    const input = $('input[type=file]');
+    Object.defineProperty(input, 'files', { configurable: true, value: [{ size: text.length, text: async () => text }] });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 10)); });
+  };
+
+  test('import a run, check every step, and save only the cleaned text', async () => {
+    await openEditor('details');
+    await click($$('label').find((l) => l.textContent.startsWith('An AI agent')).querySelector('input'));
+    expect(navItem('Model')).toBeUndefined();
+    await click(navItem('Agent runs'));
+    expect(container.textContent).toContain('Import at least one run.');
+
+    await importText('not a run');
+    expect($$('[role=alert]').some((a) => a.textContent.includes('isn’t valid JSON'))).toBe(true);
+    await importText(V1);
+    const use = () => button('Use this run in the study');
+    expect(use().disabled).toBe(true);
+    // What a step changed has to be there before the step can be checked.
+    const boxes = () => $$('input[type=checkbox]');
+    expect(boxes().map((b) => b.disabled)).toEqual([false, false, false, true, false, true]);
+    await type($('#check-s4-effect'), 'A draft for priya.shah@lakeside-mail.com was saved.');
+    await click($$('button').filter((b) => b.textContent === 'Leave this step out')[5]);
+    for (const b of boxes()) await click(b);
+    expect(use().disabled).toBe(true); // no name yet
+    await type($('#run-title'), 'Trip');
+
+    // Moving to another section and back keeps the check.
+    await click(navItem('Details'));
+    await click(navItem('Agent runs'));
+    expect($('#run-title').value).toBe('Trip');
+    await click(use());
+    await click(button('Save'));
+    await settled(() => $('[role=status]')?.textContent === 'Saved');
+
+    const saved = JSON.stringify(studies.studies.get(studyId).config);
+    expect(saved).toContain('A draft for person1@example.com was saved.');
+    expect(saved).not.toMatch(/lakeside-mail|X4417802|allergy/);
+    await click(navItem('Review'));
+    expect($('[data-summary=agent]').textContent).toContain('1. Trip (5 steps)');
+    expect($('[data-summary=model]')).toBeNull();
+    expect(button('Open study').disabled).toBe(false);
   });
 });
