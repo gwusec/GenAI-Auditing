@@ -196,8 +196,8 @@ surfaces that are currently out of proportion.
 - **[Done]** **Highlighting rework** `[17/EVAL-3]`: make overlapping highlights visually distinguishable; add an optional per-highlight comment; fix multi-span (multi-point) highlighting. Each highlight has its own colour; overlaps are drawn stronger with an underline in the second colour; several highlights per message and across bullets; an optional comment per highlight (saved as `explanation`); unfinished highlights survive a reload (2026-12-12).
 - **[Done]** **Condensed long highlights** `[18]`: show full text on hover when a long highlight is condensed. Numbered chips, shortened to about 60 characters, with the full text (and comment) on hover or focus.
 - **[Done]** **Click-to-scroll** `[19]`: clicking a highlight scrolls the chat to bring that span into focus. Also outlines the passage while its chip is hovered; works in the questionnaire step and on the end screen too.
-- **[Partly]** **Setup screen reorganization** `[1/UX-1]`: cleaner, more organized study-config layout. The editor is split into sections.
-- **[Not started]** **Audit-question builder** `[20/SC-7]`: right-size the title bar/questions, add multi-page questionnaires, build a proper in-app survey maker. Questionnaires can be turned on and picked from templates.
+- **[Done]** **Setup screen reorganization** `[1/UX-1]`: cleaner, more organized study-config layout. The editor's sections are grouped Set up / Collect / Launch, each marked ✓ or with its number of problems; each section is titled sub-cards with one line of help and Back / Next; the questionnaire has its own section; Share became Review & share, with a one-page summary of the study (2026-12-11).
+- **[Done]** **Audit-question builder** `[20/SC-7]`: right-size the title bar/questions, add multi-page questionnaires, build a proper in-app survey maker. Compact question rows that expand into an editor; page tabs with titles and descriptions; move, duplicate and move to another page; choices keep their values (editing the fairness scale no longer replaces its 1–6); dropdown, yes/no and number questions; a preview of the real questionnaire. The auditor's questionnaire has smaller text and a progress bar across pages. Built on `survey-core` only (SurveyJS Creator is a paid product) (2026-12-11).
 - **[Done]** **Editable principles + sidebar message** `[16]`: add/remove conversation "principles" and the sidebar guidance message.
 - **[Not started]** **More template questionnaires** `[21/SC-8]` beyond the fairness/bias pair. Only fairness and bias exist.
 - **[Not started]** **Collapsible sidebar** `[14]`.
@@ -276,7 +276,7 @@ accessible.
 - **[Done]** **Code cleanup & organization** `[9]`. The architecture cleanup (C0–C6).
 - **[Partly]** **Comment every source file** `[10]` for the open-source release. 90 of 120 source files start with a header comment.
 - **[Done]** **Relay supertest coverage** for the new Ollama endpoints (deferred in `PLAN §4.2`). `server/__tests__/relaySecurity.test.js` covers `/api/models` and `/api/ollama/pull`.
-- **[Done]** **Hosted-demo guardrails** `[DEP-3]`: throwaway data + guardrails for a public demo instance. The demo keeps its data in the visitor's browser, uses an in-browser model, and starts fresh each visit.
+- **[Done]** **Hosted-demo guardrails** `[DEP-3]`: throwaway data + guardrails for a public demo instance. The demo keeps its data in the visitor's browser, opens on a guided example that needs no model, offers a live chat with an in-browser model as an optional step, and starts fresh each visit.
 
 **Exit criteria**
 - Publishable npm component with docs; installs and runs in a clean project.
@@ -289,7 +289,7 @@ accessible.
 
 Tracked in `PLAN.md` but **not** scheduled before V1 (none started as of 2026-12-11):
 image generation + annotation (`MOD-6`, `SEC-5`); near-real-time observability and richer
-in-app analysis (`DASH-5`, `DASH-6`); span category taxonomy (`EVAL-4`); Prolific completion
+in-app analysis (`DASH-5`, `DASH-6`; the findings page is done); span category taxonomy (`EVAL-4`, done 2026-12-25); Prolific completion
 handoff (`AUD-10`); multi-language UI (`DEP-5`).
 
 ---

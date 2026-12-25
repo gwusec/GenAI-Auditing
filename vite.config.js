@@ -76,7 +76,9 @@ export default defineConfig(({ mode }) => {
     preview: { port: 3000 },
 
     // Keep CRA's output directory so deployment (Docker + server.js) is unaffected.
-    build: { outDir: 'build' },
+    // One stylesheet: split ones load in the order screens are opened, which would
+    // let SurveyJS's styles override the app's own.
+    build: { outDir: 'build', cssCodeSplit: false },
 
     test: {
       globals: true,

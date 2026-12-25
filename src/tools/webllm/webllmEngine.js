@@ -19,6 +19,7 @@ let _engine = null;             // current MLCEngine
 let _engineModelId = null;      // which model _engine holds
 let _loadingPromise = null;     // in-flight load (dedupes concurrent callers)
 let _loadingModelId = null;
+let _loadingEngine = null;      // the engine doing that load, so it can be stopped
 
 async function mod() {
   if (!_mod) _mod = await import('@mlc-ai/web-llm');
@@ -31,14 +32,19 @@ export function hasWebGPUApi() {
 }
 
 // A real probe: some browsers expose navigator.gpu but have no working adapter
-// (e.g. hardware/driver blocklists). Returns { ok, reason }.
-export async function checkWebGPU() {
+// (e.g. hardware/driver blocklists). With a model id, also checks that the graphics
+// card can run that model: "f16" models need half-precision shaders, which some
+// cards lack. Returns { ok, reason }.
+export async function checkWebGPU(modelId = null) {
   if (typeof navigator === 'undefined' || !navigator.gpu) {
     return { ok: false, reason: 'This browser has no WebGPU. Use a recent Chrome, Edge, or a WebGPU-enabled Firefox/Safari.' };
   }
   try {
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) return { ok: false, reason: 'WebGPU is present but no graphics adapter is available (it may be disabled or blocklisted on this device).' };
+    if (/f16/.test(modelId || '') && !(adapter.features && adapter.features.has('shader-f16'))) {
+      return { ok: false, reason: "This computer's graphics card can't run the model." };
+    }
     return { ok: true, reason: '' };
   } catch (e) {
     return { ok: false, reason: `WebGPU probe failed: ${e.message || e}` };
@@ -100,33 +106,46 @@ export async function ensureModel(modelId, { onProgress } = {}) {
     _engine = null; _engineModelId = null;
   }
 
-  _loadingModelId = modelId;
-  _loadingPromise = (async () => {
-    const engine = await w.CreateMLCEngine(modelId, {
-      initProgressCallback: (report) => {
-        if (onProgress) onProgress({ progress: report.progress ?? null, text: report.text || '' });
-      },
-    });
+  const engine = new w.MLCEngine({
+    initProgressCallback: (report) => {
+      if (onProgress) onProgress({ progress: report.progress ?? null, text: report.text || '' });
+    },
+  });
+  const load = (async () => {
+    await engine.reload(modelId);
+    // A stopped load ends without an error, but there is no model to use.
+    if (_loadingEngine !== engine) throw new Error('Loading the model was stopped.');
     _engine = engine;
     _engineModelId = modelId;
     return engine;
   })();
+  _loadingModelId = modelId;
+  _loadingEngine = engine;
+  _loadingPromise = load;
 
   try {
-    return await _loadingPromise;
+    return await load;
   } finally {
-    _loadingPromise = null;
-    _loadingModelId = null;
+    if (_loadingPromise === load) {
+      _loadingPromise = null;
+      _loadingModelId = null;
+      _loadingEngine = null;
+    }
   }
 }
 
-export function isModelLoaded(modelId) {
-  return !!_engine && _engineModelId === modelId;
-}
+/** Is this model loaded and ready to chat? */
+export const isModelReady = (modelId) => Boolean(_engine) && _engineModelId === modelId;
 
-export async function unloadModel() {
-  if (_engine) { try { await _engine.unload(); } catch (_) { /* noop */ } }
-  _engine = null; _engineModelId = null;
+/** Stop a download in progress. What was already downloaded stays in the browser's cache. */
+export async function cancelLoad() {
+  const engine = _loadingEngine;
+  _loadingPromise = null;
+  _loadingModelId = null;
+  _loadingEngine = null;
+  if (engine) {
+    try { await engine.unload(); } catch (_) { /* nothing left to stop */ }
+  }
 }
 
 // --- Chat --------------------------------------------------------------------

@@ -13,6 +13,8 @@ import { getTemplate } from '../templates';
 
 // Small enough to download quickly on a first visit (about 0.9 GB of GPU memory).
 export const DEMO_WEBLLM_MODEL = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
+// What a first visit downloads (the files in the model's Hugging Face repository).
+export const DEMO_WEBLLM_DOWNLOAD = 'about 700 MB';
 
 /**
  * @param {{ollamaServers?: string[]}} [relay] The relay's allowed Ollama servers

@@ -2,9 +2,11 @@
 //
 //   /                      investigator dashboard (signed in) or the gate
 //   /join[?code=…]         auditor join (old links /?code=… are redirected here)
-//   /demo                  the public demo (this browser only)
+//   /demo                  the public demo: a short guided example
+//   /demo/live             the demo's optional second step, a live chat (this browser only)
 //   /study/:id             an auditor's session in a study they joined
 //   /studies/:id[/:section] study editor (sections: details, model, …, share)
+//   /studies/:id/findings  what participants marked, across conversations
 //   /studies/:id/data      the study's collected data
 //   /studies/:id/preview   an investigator trying their own study
 //
@@ -13,19 +15,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Logout as LogoutIcon } from '../components/ui/icons';
-import AuditSession from '../AuditSession';
 import { Feature0Provider, useFeature0 } from './Feature0Context';
 import Feature0Gate from './Feature0Gate';
 import ConsentGate from './ConsentGate';
-import StudyDashboard from './StudyDashboard';
-import StudyData from './StudyData';
-import StudyEditor from './editor/StudyEditor';
-import { useBackend, useRelayConfig } from '../backend/TrailsContext';
+import { lazyScreen } from '../lib/lazyScreen';
+import { useBackend } from '../backend/TrailsContext';
 import { createDemoConversationStore } from '../backend';
-import { deriveRuntimeConfig, createDemoStudyConfig } from '../tools/studyConfig';
+import { deriveRuntimeConfig } from '../tools/studyConfig';
 import { matchPath, useLocation, useNavigate } from '../router';
 import { timerStorageKeys } from '../tools/ChatTimerSystem';
+import useLiveDemo from '../demo/useLiveDemo';
+
+const AuditSession = lazyScreen(() => import('../AuditSession'));
+const GuidedDemo = lazyScreen(() => import('../demo/GuidedDemo'));
+const LiveDemoIntro = lazyScreen(() => import('../demo/LiveDemoIntro'));
+const LiveDemoFinished = lazyScreen(() => import('../demo/LiveDemoFinished'));
+const StudyDashboard = lazyScreen(() => import('./StudyDashboard'));
+const StudyData = lazyScreen(() => import('./StudyData'));
+const StudyFindings = lazyScreen(() => import('./findings/StudyFindings'));
+const StudyEditor = lazyScreen(() => import('./editor/StudyEditor'));
 
 export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
   try {
@@ -46,16 +56,35 @@ export function resolveStudyRuntimeConfig({ base, studyConfig, previewMode }) {
 }
 
 // Small floating control to leave an audit session (demo / preview / auditor).
-function ExitBar({ label, onExit }) {
+// `confirm` asks first: a participant who leaves can't come back.
+function ExitBar({ label, onExit, confirm = false }) {
+  const [asking, setAsking] = useState(false);
   return (
-    <Button
-      onClick={onExit}
-      size="sm"
-      className="fixed right-3 top-3 z-[2000] bg-black/70 text-white hover:bg-black/85"
-    >
-      <LogoutIcon />
-      {label}
-    </Button>
+    <>
+      <Button
+        onClick={confirm ? () => setAsking(true) : onExit}
+        size="sm"
+        className="fixed right-3 top-3 z-[2000] bg-black/70 text-white hover:bg-black/85"
+      >
+        <LogoutIcon />
+        {label}
+      </Button>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Leave the study?</DialogTitle>
+            <DialogDescription>
+              You haven&apos;t finished yet. If you leave now, your participation ends and you can&apos;t come back to
+              this conversation. Your messages so far are kept; answers you haven&apos;t submitted are not.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={onExit}>Leave the study</Button>
+            <Button onClick={() => setAsking(false)}>Stay</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -74,7 +103,7 @@ function StudySession({ appProps, onExit }) {
   const backend = useBackend();
   const {
     user, activeStudyId, activeStudy, previewMode, session,
-    consentAgreed, recordConsent, attachConversation, completeConversation,
+    completion, consentAgreed, recordConsent, attachConversation, completeConversation,
   } = useFeature0();
 
   const runtimeConfig = useMemo(() => resolveStudyRuntimeConfig({
@@ -107,7 +136,7 @@ function StudySession({ appProps, onExit }) {
 
   return (
     <>
-      <ExitBar label="Exit" onExit={onExit} />
+      <ExitBar label="Exit" onExit={onExit} confirm={!previewMode && session?.status !== 'complete'} />
       <AuditSession
         {...appProps}
         key={`${activeStudyId}:${user.id}`}
@@ -118,6 +147,7 @@ function StudySession({ appProps, onExit }) {
         config={runtimeConfig}
         onConversationStart={attachConversation}
         onConversationComplete={completeConversation}
+        completion={completion}
       />
     </>
   );
@@ -201,64 +231,95 @@ async function startDemoVisit(store) {
   try { sessionStorage.setItem(DEMO_VISIT_KEY, '1'); } catch (_) { /* see above */ }
 }
 
+function hasDemoVisit() {
+  try { return Boolean(sessionStorage.getItem(DEMO_VISIT_KEY)); } catch (_) { return false; }
+}
+
 function endDemoVisit() {
   try { sessionStorage.removeItem(DEMO_VISIT_KEY); } catch (_) { /* nothing to end */ }
 }
 
-/** /demo — the public demo: no account, no code, its own database in this browser. */
+/** /demo — the guided example: a prepared conversation, no model and nothing saved. */
+function DemoExample() {
+  const navigate = useNavigate();
+  const live = useLiveDemo();
+  return (
+    <GuidedDemo
+      live={{
+        status: live.status,
+        reason: live.reason,
+        download: live.download,
+        onStart: () => navigate('/demo/live'),
+      }}
+      onExit={() => navigate('/')}
+    />
+  );
+}
+
+/** /demo/live — the optional live chat: no account, no code, its own database in this browser. */
 function DemoSession({ appProps }) {
   const navigate = useNavigate();
   const backend = useBackend();
-  const { user } = useFeature0();
-  // In a Supabase deployment only investigators may read the relay's settings or
-  // chat through it without joining a study, so visitors get the in-browser model.
-  const canUseRelay = backend.kind !== 'supabase' || Boolean(user && !user.isAnonymous);
-  const { relayConfig, loading } = useRelayConfig({ enabled: canUseRelay });
+  const { status, reason, download, studyConfig } = useLiveDemo();
   const store = useMemo(() => createDemoConversationStore(), []);
+  // The in-browser model is loaded before the session opens, so its clock doesn't
+  // run during the download. A refresh in the same tab loads it again by itself.
+  const [modelReady, setModelReady] = useState(false);
+  const [resuming] = useState(hasDemoVisit);
+  const needsModel = Boolean(download) && !modelReady;
   const [visitReady, setVisitReady] = useState(false);
+  const canStart = status === 'available' && !needsModel;
   useEffect(() => {
+    if (!canStart) return undefined;
     let cancelled = false;
     startDemoVisit(store).then(() => { if (!cancelled) setVisitReady(true); });
     return () => { cancelled = true; };
-  }, [store]);
-  const exit = () => { endDemoVisit(); navigate('/'); };
-  const studyConfig = useMemo(
-    () => createDemoStudyConfig({ ollamaServers: relayConfig?.ollamaServers }),
-    [relayConfig],
-  );
-  const inBrowser = studyConfig.models[0].provider === 'webllm';
+  }, [store, canStart]);
+  const leave = (to) => { endDemoVisit(); navigate(to); };
   const config = useMemo(() => resolveStudyRuntimeConfig({
     base: { ...(appProps.config || {}) },
     studyConfig,
     previewMode: false,
   }), [appProps.config, studyConfig]);
-  // The in-browser model needs WebGPU: say so up front instead of failing on the first message.
-  const [gpu, setGpu] = useState(null);
-  useEffect(() => {
-    if (loading || !inBrowser) return undefined;
-    let cancelled = false;
-    import('../tools/webllm/webllmEngine')
-      .then((m) => m.checkWebGPU())
-      .then((result) => { if (!cancelled) setGpu(result); });
-    return () => { cancelled = true; };
-  }, [loading, inBrowser]);
 
-  if (loading || !visitReady || (inBrowser && !gpu)) return <Loading />;
-  if (inBrowser && !gpu.ok) {
+  if (status === 'checking') return <Loading />;
+  if (status === 'unavailable') {
     return (
       <Centered>
-        <h1 className="text-xl font-semibold">This browser can't run the demo</h1>
-        <p className="mt-3 text-sm text-muted-foreground">
-          The demo runs a small AI model inside your browser, which needs WebGPU. {gpu.reason}
-        </p>
-        <Button className="mt-5" onClick={exit}>Back to the start page</Button>
+        <h1 className="text-xl font-semibold">The live chat can't run here</h1>
+        <p className="mt-3 text-sm text-muted-foreground">{reason}</p>
+        <Button className="mt-5" onClick={() => leave('/demo')}>See the guided example</Button>
       </Centered>
     );
   }
+  if (needsModel) {
+    return (
+      <LiveDemoIntro
+        modelId={studyConfig.models[0].modelId}
+        download={download}
+        autoStart={resuming}
+        onReady={() => setModelReady(true)}
+        onBack={() => leave('/demo')}
+      />
+    );
+  }
+  if (!visitReady) return <Loading />;
   return (
     <>
-      <ExitBar label="Exit demo" onExit={exit} />
-      <AuditSession {...appProps} key="demo" store={store} relayClient={backend.relay} scope={DEMO_SCOPE} userId={DEMO_USER} config={config} />
+      <ExitBar label="Exit demo" onExit={() => leave('/')} />
+      <AuditSession
+        {...appProps}
+        key="demo"
+        store={store}
+        relayClient={backend.relay}
+        scope={DEMO_SCOPE}
+        userId={DEMO_USER}
+        config={config}
+        autoTutorial={false}
+        renderFinished={(conversations) => (
+          <LiveDemoFinished conversations={conversations} onGuided={() => leave('/demo')} />
+        )}
+      />
     </>
   );
 }
@@ -291,7 +352,8 @@ function ShellRoutes({ appProps = {} }) {
   }, [legacyJoin, backToStudy, activeStudyId, search, navigate]);
   if (legacyJoin || backToStudy) return <Loading />;
 
-  if (pathname === '/demo') return <DemoSession appProps={appProps} />;
+  if (pathname === '/demo') return <DemoExample />;
+  if (pathname === '/demo/live') return <DemoSession appProps={appProps} />;
   if (pathname === '/join') return <Feature0Gate initialRole="auditor" />;
 
   let m = matchPath('/study/:id', pathname);
@@ -301,6 +363,7 @@ function ShellRoutes({ appProps = {} }) {
   if (m) {
     if (!isInvestigator) return <Feature0Gate initialRole="investigator" />;
     if (m.section === 'preview') return <PreviewSession studyId={m.id} appProps={appProps} />;
+    if (m.section === 'findings') return <StudyFindings key={m.id} studyId={m.id} />;
     if (m.section === 'data') return <StudyData studyId={m.id} />;
     return <StudyEditor studyId={m.id} section={m.section || 'details'} />;
   }

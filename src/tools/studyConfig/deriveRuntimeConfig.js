@@ -91,7 +91,16 @@ export function effectiveSystemPrompt(model, conversationControl) {
  */
 export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
   const cfg = withStudyConfigDefaults(rawConfig);
-  if (strict) assertValidStudyConfig(cfg);
+  // What a participant gets from the database leaves out the settings they may not
+  // see (get_participant_study, migration 0008) and says which hash the full
+  // settings have. The relay fills in the rest; here, only check what is present.
+  const participantCopy = rawConfig?.participantCopy ?? null;
+  const relayRunsModel = Boolean(participantCopy?.relayRunsModel);
+  if (strict) {
+    assertValidStudyConfig(relayRunsModel
+      ? { ...cfg, models: cfg.models.map((m) => ({ ...m, baseUrl: m.baseUrl || 'http://not-shown.invalid' })) }
+      : cfg);
+  }
 
   const { limits } = cfg;
   const n = limits.conversationsPerAuditor;
@@ -124,6 +133,8 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
     llmRelay: {
       ...modelToRelay(model),
       systemPrompt: effectiveSystemPrompt(model, cfg.conversationControl),
+      // The relay looks up the model and instructions itself.
+      ...(relayRunsModel ? { fromStudy: true } : {}),
     },
 
     // --- conversation control: seeding handled at conversation start (Phase B step 3) ---
@@ -143,7 +154,10 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
         enabled: cfg.evaluation.questionnaire.enabled,
         schema: cfg.evaluation.questionnaire.schema ?? null,
       },
-      spanHighlighting: { enabled: cfg.evaluation.spanHighlighting.enabled },
+      spanHighlighting: {
+        enabled: cfg.evaluation.spanHighlighting.enabled,
+        categories: (cfg.evaluation.spanHighlighting.categories || []).map((c) => ({ ...c })),
+      },
     },
 
     // --- what auditors see while chatting ---
@@ -159,10 +173,12 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
       code: (cfg.completion?.code || '').trim() || null,
       redirectUrl: (cfg.completion?.redirectUrl || '').trim() || null,
     },
+    // The completion code isn't sent until the participant has finished.
+    completionPending: Boolean(participantCopy) && !rawConfig.completion,
 
     // --- provenance (D9): tie collected data to the exact config in force ---
     configVersion: cfg.schemaVersion,
-    configHash: studyConfigHash(cfg),
+    configHash: participantCopy ? participantCopy.configHash ?? null : studyConfigHash(cfg),
   };
 }
 

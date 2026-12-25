@@ -46,6 +46,7 @@ npm run dev         # the app on http://localhost:3000; forwards /api and /chat 
 | `npm test` | Unit and integration tests (Vitest): app, relay, and the Supabase migrations (in PGlite) |
 | `npm run lint` | ESLint |
 | `npm run build` | The app, into `build/` (what the relay and the Docker image serve) |
+| `npm run build:demo` | The demo's guided example as a static page, into `build-demo/`. Host it anywhere; it needs no server. `REACT_APP_LIVE_DEMO_URL` sets where its optional live chat links to; empty leaves the live chat out |
 | `npm run build:lib` | The npm package, into `dist/` (see [Embed](#embed-trails-in-a-react-app)) |
 
 A development build has no relay in front of it to hand out settings, so it reads
@@ -108,8 +109,11 @@ Types are included (`types/trails.d.ts`). Things to know:
 **Investigator → study → auditor.** An investigator signs in, creates a study in the study
 editor (`src/feature0/editor/`), opens it and shares an access code or link. Auditors join
 with the code, pass the consent gate, chat with the configured model, and audit the
-responses: highlights, reactions, and the study's questionnaire. Their sessions resume after
-a reload. The investigator downloads the data (CSV or JSON) from the study's data page.
+responses: highlights (each with an optional problem category and comment), reactions, and
+the study's questionnaire. Their sessions resume after
+a reload. The study's findings page shows which problems people marked, where they
+agree on a shared opening message, and each marked conversation. The investigator downloads
+the data (CSV or JSON) from the study's data page.
 
 **Relay.** The frontend never calls a provider directly. It POSTs to the relay (`server/`),
 which resolves the provider key from its own environment, applies the study's system prompt

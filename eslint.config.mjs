@@ -21,7 +21,7 @@ const vitestGlobals = {
 };
 
 export default [
-  { ignores: ['build/', 'dist/', 'coverage/', '**/node_modules/'] },
+  { ignores: ['build/', 'build-demo/', 'dist/', 'coverage/', '**/node_modules/'] },
 
   js.configs.recommended,
 
