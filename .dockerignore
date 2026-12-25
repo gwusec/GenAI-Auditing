@@ -8,6 +8,7 @@
 node_modules
 server/node_modules
 build
+build-demo
 dist
 
 # Not needed to build or run

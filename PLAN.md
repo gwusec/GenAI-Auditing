@@ -267,8 +267,12 @@ account can hold*, not two separate account types.
 
 ### C. Setup / study-config rework  (extends SC-4/6/7/8, UX-1)
 - **[1] Setup screen reorganization** — another major UI rework; more organized layout.
+  **Done 2026-12-11:** grouped sections with ✓ / problem counts, sub-cards, Back / Next, a
+  Questionnaire section, and Review & share with a one-page summary.
 - **[20] Audit-question builder.** Question setup is out of proportion (title bar + questions
   oversized); add **multi-page** questionnaires; design a proper in-app survey maker for setup.
+  **Done 2026-12-11:** compact rows, page tabs, move / duplicate, choices keep their values,
+  dropdown / yes-no / number, and a live preview; `survey-core` only.
 - **[21] More template questionnaires** beyond the fairness/bias pair (SC-8).
 - **[16] Editable principles + sidebar message.** Add/remove the conversation "principles";
   add/remove the sidebar guidance message (e.g. "on average a user needs ~7 messages").
@@ -292,6 +296,7 @@ account can hold*, not two separate account types.
 - **[19] Click-to-scroll.** Clicking a highlight at the top scrolls the chat to bring that
   span into focus.
 - **[20] Audit screen sizing** (see C) — proportions of the questions view need fixing.
+  **Done 2026-12-11:** smaller questionnaire text, and a progress bar for multi-page questionnaires.
 
 ### F. Connectors & packaging  (extends MOD-2, DEP-4)
 - **[3] Remote auditors.** Today it assumes investigator + auditor share one machine. When
@@ -711,6 +716,9 @@ the mapping is at the end.
   old chat. Each visit now starts fresh (`startDemoVisit` in `Feature0Shell.jsx` clears the
   `trailsDemo` database and the demo's timer); a refresh in the same tab keeps the
   conversation, and "Exit demo" ends the visit.
+  Since 2026-12-25 `/demo` opens on a guided example (`src/demo/`): one prepared conversation,
+  highlights, two questions and the exported data, with no model or download. The live chat moved
+  to `/demo/live` as an optional second step, on computers that can run it.
   Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types

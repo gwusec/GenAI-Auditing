@@ -2,10 +2,11 @@
 // was retired in cleanup phase C2). Runs the enabled evaluation steps from the
 // audit plan (span highlighting → questionnaire), rendering the reused ChatHistory
 // highlighter and the SurveyJS questionnaire, and captures responses + hardened
-// highlights. Highlights may overlap and may carry a comment; until the audit
-// is submitted they are kept in this browser (auditDraft) so a reload keeps them.
+// highlights. Highlights may overlap and may carry a comment. Until the audit is
+// submitted, the highlights, answers and step are kept in this browser
+// (auditDraft), so a reload continues where the auditor was.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Typography, Divider } from '../ui/layout';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
@@ -14,8 +15,8 @@ import { resolveAuditPlan, AUDIT_STEP } from '../../tools/audit/auditPlan';
 import {
   keyHighlights, migrateLegacyHighlight, newHighlightId, nextHighlightColor,
 } from '../../tools/audit/spanHighlights';
-import { clearAuditDraft, loadAuditDraft, saveAuditDraft } from '../../tools/audit/auditDraft';
-import Questionnaire from '../Questionnaire/Questionnaire';
+import { clearAuditDraft, loadAuditDraft, loadAuditProgress, saveAuditDraft } from '../../tools/audit/auditDraft';
+import Questionnaire from '../Questionnaire/lazyQuestionnaire';
 import ChatHistory from '../ChatHistory/ChatHistory';
 import HighlightList from './HighlightList';
 import useHighlightFocus from './useHighlightFocus';
@@ -29,7 +30,7 @@ function Transcript({ conversationId, highlights }) {
   const { focusHighlight, hoverHighlight } = useHighlightFocus(ref);
   const keyed = useMemo(() => keyHighlights(highlights), [highlights]);
   return (
-    <Box ref={ref} className="w-[38%] p-4 border-r overflow-y-auto max-h-screen">
+    <Box ref={ref} className="max-h-[40vh] overflow-y-auto border-b p-4 lg:max-h-screen lg:w-[34%] lg:shrink-0 lg:border-b-0 lg:border-r">
       <Typography variant="h6" align="center" gutterBottom>Your conversation</Typography>
       {keyed.length > 0 && (
         <HighlightList
@@ -52,7 +53,8 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
 
   // Enabled audit steps (SC-6), gated so a questionnaire step only appears with a schema.
   const plan = resolveAuditPlan(evaluation, { hasSchema: Boolean(schema) });
-  const [stepIndex, setStepIndex] = useState(0);
+  const [progress, setProgress] = useState(() => loadAuditProgress(conversationId));
+  const stepIndex = Math.min(progress.step, Math.max(plan.length - 1, 0));
   // Live shape {id, messageId, text, startIndex, displayText, explanation, color};
   // saved in the hardened shape (migrateLegacyHighlight) when the audit is submitted.
   const [highlights, setHighlights] = useState(() => loadAuditDraft(conversationId));
@@ -61,12 +63,15 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   const keyedHighlights = useMemo(() => keyHighlights(highlights), [highlights]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const saveAnswers = useCallback(
+    (answers, page) => setProgress((prev) => ({ ...prev, answers, page })),
+    [],
+  );
   // The questionnaire's answers, kept so a failed save can be retried (SurveyJS
   // has already shown its "completed" page by then).
   const lastResponses = useRef(null);
 
   const step = plan[stepIndex];
-
 
   const finish = async (questionnaireResponses = null) => {
     if (submitting) return;
@@ -94,8 +99,8 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   // Nothing to audit -> complete immediately.
   useEffect(() => { if (plan.length === 0) finish(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep the unfinished highlights in this browser until the audit is saved.
-  useEffect(() => { saveAuditDraft(conversationId, highlights); }, [conversationId, highlights]);
+  // Keep the unfinished audit in this browser until it is saved.
+  useEffect(() => { saveAuditDraft(conversationId, highlights, progress); }, [conversationId, highlights, progress]);
 
   const addHighlight = (h) => setHighlights((prev) => [
     ...prev,
@@ -108,7 +113,7 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
 
   const advanceFromHighlight = () => {
     if (stepIndex + 1 >= plan.length) finish();
-    else setStepIndex(stepIndex + 1);
+    else setProgress((prev) => ({ ...prev, step: stepIndex + 1 }));
   };
 
   const submitErrorBanner = submitError ? (
@@ -172,15 +177,23 @@ export default function AuditFlow({ conversationId, onAuditComplete = () => {}, 
   // --- Questionnaire step ---
   if (step === AUDIT_STEP.QUESTIONNAIRE) {
     return (
-      <Box className="flex h-full w-full">
+      <Box className="flex h-full w-full flex-col lg:flex-row">
         <Transcript conversationId={conversationId} highlights={highlights} />
-        <Box className="flex-1 p-6 overflow-y-auto max-h-screen">
+        <Box className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 lg:max-h-screen lg:p-6">
           {submitErrorBanner}
           <Typography variant="overline" color="text.secondary">Step {stepNumber} of {totalSteps}</Typography>
           <Typography variant="h6" gutterBottom>Please answer a few questions about this conversation</Typography>
           <Divider className="mb-4" />
           {schema
-            ? <Questionnaire schema={schema} onComplete={(responses) => finish(responses)} />
+            ? (
+              <Questionnaire
+                schema={schema}
+                data={progress.answers}
+                initialPage={progress.page}
+                onChange={saveAnswers}
+                onComplete={(responses) => finish(responses)}
+              />
+            )
             : <Alert variant="info">No questionnaire configured for this study.</Alert>}
         </Box>
       </Box>

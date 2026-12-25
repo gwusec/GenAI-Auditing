@@ -46,6 +46,7 @@ npm run dev         # the app on http://localhost:3000; forwards /api and /chat 
 | `npm test` | Unit and integration tests (Vitest): app, relay, and the Supabase migrations (in PGlite) |
 | `npm run lint` | ESLint |
 | `npm run build` | The app, into `build/` (what the relay and the Docker image serve) |
+| `npm run build:demo` | The demo's guided example as a static page, into `build-demo/`. Host it anywhere; it needs no server. `REACT_APP_LIVE_DEMO_URL` sets where its optional live chat links to; empty leaves the live chat out |
 | `npm run build:lib` | The npm package, into `dist/` (see [Embed](#embed-trails-in-a-react-app)) |
 
 A development build has no relay in front of it to hand out settings, so it reads
