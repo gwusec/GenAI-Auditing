@@ -4,7 +4,7 @@
 // mirrors the SQL RPCs, but not row-level security.
 
 import { createBackend } from '../../backend';
-import { loadTrailsConfig } from '../../config/trailsConfig';
+import { loadLayAuditConfig } from '../../config/layauditConfig';
 import { createFakeSupabase } from './helpers/fakeSupabase';
 import { runStudyFlow, registerSharedFlowTests, stubApiClient, CONSENT } from './helpers/studyFlowScenario';
 
@@ -16,7 +16,7 @@ describe('study flow smoke test (Supabase backend)', () => {
 
   beforeAll(async () => {
     fake = createFakeSupabase();
-    const config = loadTrailsConfig(
+    const config = loadLayAuditConfig(
       { REACT_APP_BACKEND: 'supabase', REACT_APP_SUPABASE_URL: 'https://proj.supabase.test', REACT_APP_SUPABASE_ANON_KEY: 'anon' },
       { origin: 'http://relay.test' },
     );

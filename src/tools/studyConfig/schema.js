@@ -10,6 +10,8 @@
 
 import { DEFAULT_PRINCIPLES, DEFAULT_SIDEBAR_MESSAGE } from '../principles';
 import { legacySurveyToSurveyJS } from '../audit/legacySurvey';
+import { categoryProblems, defaultCategories } from '../audit/categories';
+import { agentProblems } from '../agentRuns/run';
 
 /** Bump on any breaking change to the shape. Stamped onto sessions/conversations. */
 export const STUDY_CONFIG_SCHEMA_VERSION = 1;
@@ -38,10 +40,13 @@ export const PROVIDERS = Object.keys(PROVIDER_META);
 // Which providers the config UI offers. The public/hosted build exposes only the
 // local / in-browser providers (Ollama + WebLLM) — no API keys, no auditor data
 // routed to arbitrary commercial orgs. A self-hosted deployment unlocks the
-// commercial cloud providers (TrailsConfig.commercialConnectors, from
+// commercial cloud providers (LayAuditConfig.commercialConnectors, from
 // REACT_APP_COMMERCIAL_CONNECTORS).
 export const PUBLIC_PROVIDERS = ['ollama', 'webllm'];
-/** @param {boolean} commercialConnectors from TrailsConfig */
+/** The providers whose models can run as a live agent (server/agentTurn.js). */
+export const AGENT_PROVIDERS = ['ollama', 'vllm', 'openai'];
+
+/** @param {boolean} commercialConnectors from LayAuditConfig */
 export function availableProviders(commercialConnectors = false) {
   return commercialConnectors ? PROVIDERS : PUBLIC_PROVIDERS;
 }
@@ -90,7 +95,9 @@ export function createDefaultStudyConfig() {
     evaluation: {
       turnReactions: { enabled: true, types: ['thumbs', 'flag', 'comment'] },
       questionnaire: { enabled: true, schema: null },
-      spanHighlighting: { enabled: true },
+      // `categories`: what a participant can say is wrong with a highlight
+      // ([{name, description}]; none = highlights aren't categorized).
+      spanHighlighting: { enabled: true, categories: defaultCategories() },
     },
     // What auditors see while chatting: the principles to check the chatbot
     // against ("Title: description" each) and the guidance note in the sidebar.
@@ -105,6 +112,8 @@ export function createDefaultStudyConfig() {
     completion: { code: null, redirectUrl: null },
   };
 }
+
+const CHAT_ONLY_PROBLEM = /^(models|multiple models|conversationControl|limits|guidance|each guidance|evaluation\.(turnReactions|spanHighlighting))/;
 
 const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -151,6 +160,17 @@ export function withStudyConfigDefaults(partial = {}) {
     launchCapture: { ...d.launchCapture, ...(p.launchCapture || {}) },
     completion: { ...d.completion, ...(isPlainObject(p.completion) ? p.completion : {}) },
   };
+
+  // Studies saved before highlights had categories keep running without them, so
+  // their screens (and their config hash) stay as they were. Only a study with
+  // no settings yet starts with the default list.
+  if (Object.keys(p).length > 0 && !p.evaluation?.spanHighlighting?.categories) {
+    delete merged.evaluation.spanHighlighting.categories;
+  }
+
+  // A study of an agent's runs instead of a chatbot (tools/agentRuns/run.js). Left
+  // out when absent, so the config hash of every other study stays as it was.
+  if (p.agent != null) merged.agent = p.agent;
 
   // MIGRATION: studies authored with the retired in-app survey builder stored
   // their questionnaire as `surveyQuestions`. Carry it over as a SurveyJS schema
@@ -283,6 +303,9 @@ export function validateStudyConfig(config) {
     if (!isPlainObject(ev.spanHighlighting) || typeof ev.spanHighlighting.enabled !== 'boolean') {
       err('evaluation.spanHighlighting.enabled must be a boolean');
     }
+    if (ev.spanHighlighting?.categories != null) {
+      categoryProblems(ev.spanHighlighting.categories).forEach((m) => err(`evaluation.spanHighlighting.categories ${m}`));
+    }
   }
 
   // guidance (optional: absent fields fall back to the defaults)
@@ -336,6 +359,18 @@ export function validateStudyConfig(config) {
   if (config.launchCapture != null &&
       (!isPlainObject(config.launchCapture) || typeof config.launchCapture.enabled !== 'boolean')) {
     err('launchCapture.enabled must be a boolean');
+  }
+
+  // agent (optional). Such a study has no chat, so its chat settings are never used
+  // and can't stop it from opening. A live agent does need the model.
+  if (config.agent != null) {
+    const live = config.agent.kind === 'live';
+    const kept = errors.filter((m) => !CHAT_ONLY_PROBLEM.test(m) || (live && m.startsWith('models')));
+    if (live && !AGENT_PROVIDERS.includes(config.models?.[0]?.provider)) {
+      kept.push(`models[0].provider can't run a live agent (use ${AGENT_PROVIDERS.join(', ')})`);
+    }
+    errors.length = 0;
+    errors.push(...kept, ...agentProblems(config.agent));
   }
 
   // Note: study lifecycle (draft|open|closed) is NOT part of StudyConfig — it lives on

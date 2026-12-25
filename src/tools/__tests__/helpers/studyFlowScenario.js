@@ -6,6 +6,7 @@
 // rendering React. The model is a stub API client so replies are deterministic.
 
 import { ConversationHandler } from '../../ConversationHandler';
+import { recordConfigVersion } from '../../studies/recordConfigVersion';
 import { createDefaultStudyConfig, deriveRuntimeConfig } from '../../studyConfig';
 import { ChatEvent, Message, CHAT_EVENT_TYPE, STATE } from '../../models';
 import { buildStudyExport, toTidyRows } from '../../export';
@@ -37,6 +38,7 @@ export async function runStudyFlow({ backend, apiClient }) {
   const investigator = await auth.signUp({ ...INVESTIGATOR, displayName: 'Investigator' });
   const config = { ...createDefaultStudyConfig(), consent: { ...CONSENT } };
   const study = await studies.createStudy(investigator.id, { title: 'Smoke study', config });
+  await recordConfigVersion(studies, study, investigator.id); // as the study editor does
   const opened = await studies.openStudy(study.id, investigator.id);
   const access = await studies.createAccessCode(study.id, investigator.id, { maxUses: 10 });
   await auth.signOut();

@@ -31,7 +31,7 @@ export default function Feature0Gate({ initialRole = 'auditor' }) {
       </Tooltip>
       <Stack alignItems="center" spacing={1} className="mb-6">
         <ScienceIcon color="primary" size={44} />
-        <Typography variant="h4" align="center" className="font-bold">TRAILS Chatbot Audit</Typography>
+        <Typography variant="h4" align="center" className="font-bold">LayAudit</Typography>
         <Typography variant="body1" color="text.secondary" align="center" className="max-w-[480px]">
           Help evaluate AI chatbot responses for fairness, bias, and harm.
         </Typography>
@@ -43,8 +43,9 @@ export default function Feature0Gate({ initialRole = 'auditor' }) {
           size="lg" onClick={startDemo} className="w-full rounded-md py-[0.7rem]"
         >
           <PlayCircleIcon />
-          Try the demo — no sign-up
+          Try the demo
         </Button>
+        <p className="mt-2 text-center text-xs text-muted-foreground">A short example. No sign-up and no download.</p>
         <div className="my-4 flex items-center gap-2 text-xs text-muted-foreground">
           <Divider className="flex-1" />
           <span>or</span>

@@ -1,4 +1,4 @@
-// TrailsConfig — how this deployment of TRAILS is set up, decided once at
+// LayAuditConfig — how this deployment of LayAudit is set up, decided once at
 // start-up and passed down; nothing else in the app reads deployment settings.
 //
 // Where the settings come from:
@@ -6,17 +6,19 @@
 //     /trails-config.json (runtimeConfig.js), so one build serves any backend;
 //   - the Vite dev server or a static host without that file: the build's
 //     REACT_APP_* values;
-//   - TRAILS embedded as a package: the host's `config` prop (TrailsApp).
+//   - LayAudit embedded as a package: the host's `config` prop (LayAuditApp).
 
 /**
- * @typedef {Object} TrailsConfig
+ * @typedef {Object} LayAuditConfig
  * @property {'local'|'supabase'} backend where accounts, studies and data live:
  *   `local` = this browser only (one machine, e.g. a lab kiosk); `supabase` =
  *   shared Postgres for multi-participant studies.
  * @property {{url: string, anonKey: string}|null} supabase
- * @property {string} relayUrl base URL of the TRAILS relay (default: this site)
+ * @property {string} relayUrl base URL of the LayAudit relay (default: this site)
  * @property {boolean} commercialConnectors offer OpenAI / Anthropic / Gemini / vLLM
  *   in the study editor (self-hosted deployments)
+ * @property {string|null} demoModel the model the relay offers the public demo's live chat
+ * @property {boolean} demoOnly this site offers the demo and nothing else
  * @property {string[]} problems configuration errors; the app shows them instead of starting
  * @property {string[]} warnings
  * @property {'server'|'build'|'host'} source where the settings came from (for
@@ -25,11 +27,13 @@
 
 /**
  * What a deployment or host may set; every field is optional.
- * @typedef {Object} TrailsSettings
+ * @typedef {Object} LayAuditSettings
  * @property {string} [backend] 'local' (default) or 'supabase'
  * @property {{url?: string, anonKey?: string}|null} [supabase]
  * @property {string} [relayUrl]
  * @property {boolean|string} [commercialConnectors]
+ * @property {string} [demoModel]
+ * @property {boolean|string} [demoOnly]
  */
 
 const truthy = (v) => v === true || ['true', 'on', '1', 'yes'].includes(String(v ?? '').trim().toLowerCase());
@@ -38,12 +42,12 @@ const defaultLocation = () => (typeof window !== 'undefined' ? window.location :
 
 /**
  * Check and complete a deployment's settings.
- * @param {TrailsSettings} [settings]
+ * @param {LayAuditSettings} [settings]
  * @param {{location?: {origin?: string}, warnings?: string[], source?: string}} [options]
  *   location gives the default relay URL (this site)
- * @returns {TrailsConfig}
+ * @returns {LayAuditConfig}
  */
-export function createTrailsConfig(settings = {}, { location = defaultLocation(), warnings = [], source = 'host' } = {}) {
+export function createLayAuditConfig(settings = {}, { location = defaultLocation(), warnings = [], source = 'host' } = {}) {
   const problems = [];
   let backend = text(settings.backend).toLowerCase() || 'local';
   if (backend === 'indexeddb' || backend === 'mock') backend = 'local';
@@ -66,6 +70,8 @@ export function createTrailsConfig(settings = {}, { location = defaultLocation()
       : null,
     relayUrl: relayUrl.replace(/\/+$/, ''),
     commercialConnectors: truthy(settings.commercialConnectors),
+    demoModel: text(settings.demoModel) || null,
+    demoOnly: truthy(settings.demoOnly),
     problems: Object.freeze(problems),
     warnings: Object.freeze([...warnings]),
     source,
@@ -75,7 +81,7 @@ export function createTrailsConfig(settings = {}, { location = defaultLocation()
 /**
  * A build's REACT_APP_* values as settings (plus warnings about old flags).
  * @param {Record<string, string|undefined>} env
- * @returns {{settings: TrailsSettings, warnings: string[]}}
+ * @returns {{settings: LayAuditSettings, warnings: string[]}}
  */
 export function settingsFromEnv(env = {}) {
   const warnings = [];
@@ -114,19 +120,19 @@ export function settingsFromEnv(env = {}) {
  * field by the settings the serving relay gave at start-up (when it did).
  * @param {Record<string, string|undefined>} env the build's REACT_APP_* values
  * @param {{origin?: string}} [location] for the default relay URL
- * @param {TrailsSettings|null} [runtime] from fetchRuntimeConfig()
- * @returns {TrailsConfig}
+ * @param {LayAuditSettings|null} [runtime] from fetchRuntimeConfig()
+ * @returns {LayAuditConfig}
  */
-export function loadTrailsConfig(env = {}, location = defaultLocation(), runtime = null) {
+export function loadLayAuditConfig(env = {}, location = defaultLocation(), runtime = null) {
   const { settings, warnings } = settingsFromEnv(env);
   const merged = { ...settings };
   const fromServer = Boolean(runtime && typeof runtime === 'object');
   if (fromServer) {
-    for (const key of ['backend', 'supabase', 'relayUrl', 'commercialConnectors']) {
+    for (const key of ['backend', 'supabase', 'relayUrl', 'commercialConnectors', 'demoModel', 'demoOnly']) {
       if (runtime[key] !== undefined) merged[key] = runtime[key];
     }
   }
-  return createTrailsConfig(merged, { location, warnings, source: fromServer ? 'server' : 'build' });
+  return createLayAuditConfig(merged, { location, warnings, source: fromServer ? 'server' : 'build' });
 }
 
-export default loadTrailsConfig;
+export default loadLayAuditConfig;

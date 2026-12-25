@@ -70,4 +70,27 @@ export function applyConversationControl(conversation, runtimeConfig) {
   return conversation;
 }
 
+/**
+ * Start a conversation as the check of one agent run: the run is its opening event,
+ * exactly as the participant sees it, or without any steps yet when it is live.
+ * @param {object} conversation a new Conversation
+ * @param {object} runtimeConfig output of deriveRuntimeConfig(), with `agent`
+ * @param {object} run one of runtimeConfig.agent.runs, or a newLiveRun()
+ */
+export function applyAgentRun(conversation, runtimeConfig, run) {
+  const { agent, configVersion, configHash } = runtimeConfig;
+  conversation.setProvenance({
+    controlMode: `agent_${agent.kind}`,
+    seedOrFirstTurnText: null,
+    modelConfigId: [run.agent?.name, run.agent?.model].filter(Boolean).join(':') || null,
+    modelConfigVersion: configVersion,
+    configVersion,
+    configHash: configHash ?? null,
+  });
+  const { kind, show, askOverall, askBefore } = agent;
+  const event = new ChatEvent(CHAT_EVENT_TYPE.AGENT_RUN, { kind, show, askOverall, run, ...(kind === 'live' ? { askBefore } : {}) });
+  conversation.addChatEvent(event);
+  return conversation;
+}
+
 export default applyConversationControl;

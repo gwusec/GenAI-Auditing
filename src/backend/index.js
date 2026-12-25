@@ -1,4 +1,4 @@
-// Backend — everything TRAILS persists or calls, built once from TrailsConfig:
+// Backend — everything LayAudit persists or calls, built once from LayAuditConfig:
 // accounts (auth), studies, auditor sessions, conversation storage and the relay
 // client. All four data services come from the same place (all local, or all
 // Supabase sharing one client), so they can't be mixed by accident.
@@ -21,7 +21,7 @@ import { createRelayClient } from '../tools/relayClient';
  */
 
 /**
- * @param {import('../config/trailsConfig').TrailsConfig} config
+ * @param {import('../config/layauditConfig').LayAuditConfig} config
  * @param {{supabaseClient?: object, dbName?: string}} [options] for tests: inject a
  *   Supabase client, or use a separate IndexedDB database
  * @returns {Backend}

@@ -34,30 +34,34 @@ test('memory mode starts at the given path (query string kept)', () => {
   expect(html).toBe('<span>/join?code=ABC</span>');
 });
 
-describe('basePath (TRAILS embedded under a path)', () => {
+describe('basePath (LayAudit embedded under a path)', () => {
   afterEach(() => window.history.replaceState(null, '', '/'));
 
   test('screens see paths from "/" and links get the base', () => {
-    window.history.replaceState(null, '', '/trails/join?code=ABC');
+    window.history.replaceState(null, '', '/layaudit/join?code=ABC');
     const html = renderToStaticMarkup(
-      <RouterProvider basePath="/trails/"><ShowLocation /><Link to="/demo">demo</Link></RouterProvider>,
+      <RouterProvider basePath="/layaudit/"><ShowLocation /><Link to="/demo">demo</Link></RouterProvider>,
     );
-    expect(html).toBe('<span>/join?code=ABC</span><a href="/trails/demo">demo</a>');
+    expect(html).toBe('<span>/join?code=ABC</span><a href="/layaudit/demo">demo</a>');
   });
 
   test('navigating stays under the base', () => {
-    window.history.replaceState(null, '', '/trails');
+    window.history.replaceState(null, '', '/layaudit');
     let go;
     function Grab() { go = useNavigate(); return <ShowLocation />; }
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); // jsdom has none
     const container = document.createElement('div');
     const root = createRoot(container);
-    act(() => root.render(<RouterProvider basePath="trails"><Grab /></RouterProvider>));
+    act(() => root.render(<RouterProvider basePath="layaudit"><Grab /></RouterProvider>));
     expect(container.textContent).toBe('/');
     act(() => go('/studies/s1/model'));
-    expect(window.location.pathname).toBe('/trails/studies/s1/model');
+    expect(window.location.pathname).toBe('/layaudit/studies/s1/model');
     expect(container.textContent).toBe('/studies/s1/model');
     act(() => root.unmount());
   });
+});
+
+test('a damaged address matches nothing instead of crashing', () => {
+  expect(matchPath('/studies/:id', '/studies/%')).toBeNull();
 });

@@ -71,16 +71,8 @@ describe.each(STORES)('%s', (_name, make) => {
     expect(again.endTimestamp).toBe(123);
   });
 
-  test('an ended chat cannot be rewritten', async () => {
-    const current = await store.getConversationById(conv.id);
-    current.chatEvents = [event()];
-    await store.updateConversation(conv.id, current); // still open: allowed
-    await store.appendChatEvent(conv.id, event(CHAT_EVENT_TYPE.END_CHAT), 'audit');
-
-    const ended = await store.getConversationById(conv.id);
-    ended.chatEvents = [];
-    await expect(store.updateConversation(conv.id, ended)).rejects.toBeInstanceOf(ConversationClosedError);
-    expect((await store.getConversationById(conv.id)).chatEvents).toHaveLength(2);
+  test('saved messages cannot be rewritten: there is no update', () => {
+    expect(store.updateConversation).toBeUndefined();
   });
 
   test('has no delete', () => {

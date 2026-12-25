@@ -15,6 +15,7 @@ export function summarizeRows(rows) {
   const likertByQuestion = {}; // question_key -> { value -> n }
   let highlightCount = 0;
   let textResponseCount = 0;
+  let stepMarkCount = 0;
 
   for (const r of rows || []) {
     if (r.conversation_id) conversations.add(r.conversation_id);
@@ -43,6 +44,9 @@ export function summarizeRows(rows) {
       case 'text_response':
         textResponseCount += 1;
         break;
+      case 'step_mark':
+        stepMarkCount += 1;
+        break;
       default:
         break;
     }
@@ -56,6 +60,7 @@ export function summarizeRows(rows) {
     likertByQuestion,
     highlightCount,
     textResponseCount,
+    stepMarkCount,
   };
 }
 

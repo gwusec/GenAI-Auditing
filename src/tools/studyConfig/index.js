@@ -8,6 +8,7 @@ export {
   PROVIDER_META,
   PUBLIC_PROVIDERS,
   availableProviders,
+  AGENT_PROVIDERS,
   REACTION_TYPES,
   LIFECYCLE_STATES,
   createDefaultStudyConfig,
@@ -18,5 +19,5 @@ export {
 
 export { deriveRuntimeConfig, modelToRelay } from './deriveRuntimeConfig';
 export { createDemoStudyConfig } from './demo';
-export { applyConversationControl, buildConversationProvenance } from './conversationControl';
+export { applyConversationControl, applyAgentRun, buildConversationProvenance } from './conversationControl';
 export { studyConfigHash, stableStringify } from './configHash';

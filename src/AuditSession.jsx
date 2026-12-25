@@ -28,6 +28,7 @@ import { AppState } from './appState';
 import ChatPage from "./pages/ChatPage";
 import AuditPage from "./pages/AuditPage";
 import CompletePage from "./pages/CompletePage";
+import Questionnaire from "./components/Questionnaire/lazyQuestionnaire";
 
 // A stable default: a fresh `{}` on every render would rebuild the timer system each time.
 const EMPTY_CONFIG = Object.freeze({});
@@ -48,9 +49,13 @@ const formatTimeRemaining = (ms) => {
  * @param {{studyId?: string|null, sessionId?: string|null}} [props.scope]
  * @param {object} [props.config] runtime config from deriveRuntimeConfig()
  * @param {string|null} props.userId the auditor (or previewing investigator)
+ * @param {object|null} [props.completion] the completion code / link, when it arrives after the config
  * @param {Function} [props.onSessionComplete] called once when all conversations are done
+ * @param {(conversations: object[]) => React.ReactNode} [props.renderFinished] shown at the end
+ *   instead of the "you've finished" card (the demo's results)
+ * @param {boolean} [props.autoTutorial] open the chat tutorial on a first visit (default true)
  */
-function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null }) {
+function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isViewOnly = false, viewOnlyData, config = EMPTY_CONFIG, userId, onConversationStart = null, onConversationComplete = null, onSessionComplete = null, completion = null, renderFinished = null, autoTutorial = true }) {
     const studyId = scopeProp.studyId ?? config?.studyId ?? null;
     const sessionId = scopeProp.sessionId ?? null;
     const scope = useMemo(() => ({ studyId, sessionId, userId: userId ?? null }), [studyId, sessionId, userId]);
@@ -68,6 +73,10 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
         config,
     }), [sessionStore, relayClient, scope, config]);
     useEffect(() => () => conversationHandler.destroy(), [conversationHandler]);
+
+    // Fetched while the participant chats, so the audit step doesn't wait for it.
+    const hasQuestionnaire = Boolean(config.evaluation?.questionnaire?.enabled);
+    useEffect(() => { if (hasQuestionnaire) Questionnaire.preload(); }, [hasQuestionnaire]);
     const session = useMemo(() => ({ handler: conversationHandler, config, userId: userId ?? null, scope }),
         [conversationHandler, config, userId, scope]);
 
@@ -139,7 +148,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
             setTimerChatIndex(index);
         } catch (error) {
             console.error("Error starting new conversation:", error);
-            setError("Failed to start a new conversation. Please try again.");
+            setError("Couldn't start a new conversation. The study may have closed. If it is still open, please try again.");
         }
     };
 
@@ -151,7 +160,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
         if (initialized.current) return;
         initialized.current = true;
         const initializeApp = async () => {
-            console.log("Initializing TRAILS-Chatbot...");
+            console.log("Initializing LayAudit...");
             try {
                 let existingConversations = await conversationHandler.getExistingConversations();
                 if (existingConversations.length === 0) {
@@ -393,6 +402,7 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
                             isActive={!isViewOnly && activeConversation.state === STATE.CHAT}
                             setLoading={setIsLoading}
                             principles={principles}
+                            autoTutorial={autoTutorial}
                             onTutorialComplete={handleTutorialClosed}
                             onTutorialStart={handleTutorialOpened}
                             onTutorialEnd={handleTutorialClosed}
@@ -419,8 +429,10 @@ function AuditSession({ store, relayClient, scope: scopeProp = EMPTY_CONFIG, isV
                                 STATE,
                                 startNextConversation,
                                 expectedConversations: config?.conversationsPerAuditor ?? null,
-                                completion: config?.completion ?? null,
+                                completion: completion ?? config?.completion ?? null,
+                                completionPending: !completion && Boolean(config?.completionPending),
                                 onSessionComplete,
+                                renderFinished,
                             }} />
                     )}
                 </div>

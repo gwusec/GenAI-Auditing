@@ -24,7 +24,7 @@ import {
   Close as CloseIcon,
 } from '../components/ui/icons';
 import { streamPost } from '../tools/streamSSE';
-import { useBackend, useRelayConfig } from '../backend/TrailsContext';
+import { useBackend, useRelayConfig } from '../backend/LayAuditContext';
 import ServerPicker from './ServerPicker';
 
 function fmtBytes(n) {
@@ -43,7 +43,7 @@ function modelMeta(m) {
 // A few popular models the investigator can pull with one click if their library is empty.
 const SUGGESTED_PULLS = ['llama3.1', 'llama3.2', 'qwen2.5', 'gemma2', 'phi3.5', 'mistral'];
 
-export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
+export default function OllamaConnectorPanel({ baseUrl, modelId, onChange, label = 'Model auditors will talk to' }) {
   const setBaseUrl = (v) => onChange({ baseUrl: v });
   const setModelId = (v) => onChange({ modelId: v });
   const { relay } = useBackend();
@@ -102,23 +102,25 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
     setPulling(true); setPullError(''); setPullDone(''); setPullStatus('Starting…'); setPullPercent(null);
     const controller = new AbortController();
     abortRef.current = controller;
+    let failure = '';
+    let finished = false;
     try {
       await streamPost(relay, '/api/ollama/pull', { baseUrl: (baseUrl || '').trim(), model }, {
         signal: controller.signal,
         onEvent: (ev) => {
-          if (ev.error) { setPullError(ev.error); return; }
-          if (ev.done) return;
+          if (ev.error) { failure = ev.error; return; }
+          if (ev.done) { finished = true; return; }
           if (typeof ev.percent === 'number') setPullPercent(ev.percent);
           else if (ev.status && !/^downloading/i.test(ev.status)) setPullPercent(null);
           if (ev.status) setPullStatus(ev.status);
         },
       });
-      if (!controller.signal.aborted && !abortRef.current?._errored) {
-        setPullDone(model);
-        setPullName('');
-        setModelId(model);          // select the freshly pulled model
-        await refresh(baseUrl);     // and re-list so it appears in the picker
-      }
+      if (controller.signal.aborted) return;
+      if (failure || !finished) throw new Error(failure || 'The connection was lost before the download finished. Try again to continue it.');
+      setPullDone(model);
+      setPullName('');
+      setModelId(model);          // select the freshly pulled model
+      await refresh(baseUrl);     // and re-list so it appears in the picker
     } catch (e) {
       if (!controller.signal.aborted) setPullError(e.message || 'Pull failed.');
     } finally {
@@ -170,7 +172,7 @@ export default function OllamaConnectorPanel({ baseUrl, modelId, onChange }) {
 
       {/* Installed-model picker (free-text with installed-model suggestions) */}
       <div>
-        <Label htmlFor="ollama-model">Model auditors will talk to <span className="text-destructive">*</span></Label>
+        <Label htmlFor="ollama-model">{label} <span className="text-destructive">*</span></Label>
         <Input
           id="ollama-model"
           list="ollama-model-options"

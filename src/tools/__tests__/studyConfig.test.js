@@ -45,8 +45,8 @@ describe('createDefaultStudyConfig', () => {
 });
 
 describe('connector gating (public vs self-hosted build)', () => {
-  // The flag is parsed once into TrailsConfig.commercialConnectors (see
-  // config/trailsConfig tests); availableProviders takes the parsed value.
+  // The flag is parsed once into LayAuditConfig.commercialConnectors (see
+  // config/layauditConfig tests); availableProviders takes the parsed value.
   test('public build exposes only the local/in-browser providers', () => {
     expect(PUBLIC_PROVIDERS).toEqual(['ollama', 'webllm']);
     expect(availableProviders()).toEqual(['ollama', 'webllm']);

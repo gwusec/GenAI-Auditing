@@ -5,8 +5,8 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Feature0Provider, useFeature0 } from '../Feature0Context';
-import { previewTest } from '../StudyData';
-import { TrailsProvider } from '../../backend/TrailsContext';
+import { previewTest } from '../useStudyData';
+import { LayAuditProvider } from '../../backend/LayAuditContext';
 import { MockAuthProvider } from '../../tools/auth';
 import { MockStudyService } from '../../tools/studies';
 import { MockSessionService } from '../../tools/sessions';
@@ -29,9 +29,9 @@ async function open() {
   root = createRoot(document.createElement('div'));
   await act(async () => {
     root.render(
-      <TrailsProvider config={{ backend: 'local' }} backend={backend}>
+      <LayAuditProvider config={{ backend: 'local' }} backend={backend}>
         <Feature0Provider><Probe /></Feature0Provider>
-      </TrailsProvider>,
+      </LayAuditProvider>,
     );
   });
 }

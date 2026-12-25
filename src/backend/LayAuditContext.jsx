@@ -1,30 +1,30 @@
-// TrailsContext — gives every component the deployment's TrailsConfig and its
+// LayAuditContext — gives every component the deployment's LayAuditConfig and its
 // Backend, instead of module-level singletons.
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
-const TrailsContext = createContext(null);
+const LayAuditContext = createContext(null);
 
 /**
- * @param {{config: import('../config/trailsConfig').TrailsConfig,
+ * @param {{config: import('../config/layauditConfig').LayAuditConfig,
  *          backend: import('./index').Backend, children: React.ReactNode}} props
  */
-export function TrailsProvider({ config, backend, children }) {
+export function LayAuditProvider({ config, backend, children }) {
   const value = useMemo(() => ({ config, backend }), [config, backend]);
-  return <TrailsContext.Provider value={value}>{children}</TrailsContext.Provider>;
+  return <LayAuditContext.Provider value={value}>{children}</LayAuditContext.Provider>;
 }
 
-function useTrails() {
-  const ctx = useContext(TrailsContext);
-  if (!ctx) throw new Error('This component must be rendered inside <TrailsProvider>.');
+function useLayAudit() {
+  const ctx = useContext(LayAuditContext);
+  if (!ctx) throw new Error('This component must be rendered inside <LayAuditProvider>.');
   return ctx;
 }
 
 /** @returns {import('./index').Backend} */
-export const useBackend = () => useTrails().backend;
+export const useBackend = () => useLayAudit().backend;
 
-/** @returns {import('../config/trailsConfig').TrailsConfig} */
-export const useTrailsConfig = () => useTrails().config;
+/** @returns {import('../config/layauditConfig').LayAuditConfig} */
+export const useLayAuditConfig = () => useLayAudit().config;
 
 /**
  * The relay's setup options (allowed model servers, configured keys): `{ relayConfig, error, loading }`.
@@ -49,4 +49,4 @@ export function useRelayConfig({ enabled = true } = {}) {
   return state;
 }
 
-export default TrailsContext;
+export default LayAuditContext;

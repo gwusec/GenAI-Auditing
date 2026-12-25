@@ -1,4 +1,4 @@
-# Deploy TRAILS with the Supabase backend
+# Deploy LayAudit with the Supabase backend
 
 With the Supabase backend, accounts, studies and collected data live in a shared Postgres
 database ([Supabase](https://supabase.com): database, sign-in and Row-Level Security).
@@ -26,7 +26,7 @@ Before starting it, edit `supabase/docker/.env`:
 - `JWT_SECRET`: a long random secret, then generate `ANON_KEY` and `SERVICE_ROLE_KEY` from it
   ([Supabase guide](https://supabase.com/docs/guides/self-hosting/self-hosted-auth-keys)).
   The values in `.env.example` are public demo keys.
-- `SITE_URL` / `API_EXTERNAL_URL`: the addresses of TRAILS and of this Supabase.
+- `SITE_URL` / `API_EXTERNAL_URL`: the addresses of LayAudit and of this Supabase.
 - `ENABLE_ANONYMOUS_USERS=true` (auditors join anonymously).
 
 Then `docker compose up -d`. Studio and the API are on http://localhost:8000. See
@@ -45,6 +45,7 @@ Run **every** file in `supabase/migrations/`, in order. The app needs all of the
 | `0005_idempotent_session_progress.sql` | Session progress counted from completed conversations, so a repeated callback can't advance it twice |
 | `0006_data_integrity.sql` | Auditors change only their own conversations, only while the chat is open; `complete_conversation` saves the audit and locks the conversation in one step; config-hash columns; reactions can't be edited |
 | `0007_research_data.sql` | Sessions say whether they were a preview; `study_config_versions` keeps a copy of the settings behind each config hash; a retried chat event is stored once |
+| `0008_study_access.sql` | Participants can't read the system prompt, seed prompt or model address, and get the completion code only after completing a conversation; closing a study stops new conversations and messages; saved messages can't be rewritten |
 
 Either way works:
 
@@ -56,8 +57,12 @@ Either way works:
   `DATABASE_URL` is the connection string from Project Settings → Database (hosted), or
   `postgresql://postgres:<POSTGRES_PASSWORD>@localhost:5432/postgres` (self-hosted).
 
-`0006` and `0007` are safe to run again. An existing deployment needs only the files it hasn't run yet. In Studio's Table editor you should now see the tables above plus
+`0006`, `0007` and `0008` are safe to run again. An existing deployment needs only the files it hasn't run yet. In Studio's Table editor you should now see the tables above plus
 `auditor_sessions`.
+
+**Updating a running deployment to `0008`:** first deploy the new app version with
+`SUPABASE_SERVICE_ROLE_KEY` set, then run `0008`. The app works in between. In the other order,
+participants can't load the study until the new version is running.
 
 ## 3. Sign-in settings
 
@@ -68,10 +73,13 @@ In Supabase: **Authentication → Sign In / Providers**:
   email (Authentication → Emails / SMTP; required when self-hosting). For a trial you can turn
   it off.
 
-## 4. Run TRAILS
+## 4. Run LayAudit
 
-You need the project's URL and **anon (public)** key: Project Settings → API (self-hosted:
-`http://localhost:8000` and `ANON_KEY`). Never use the `service_role` key here.
+You need the project's URL, **anon (public)** key and secret **service_role** key: Project
+Settings → API (self-hosted: `http://localhost:8000`, `ANON_KEY` and `SERVICE_ROLE_KEY`). The
+relay uses the service_role key to look up a study's model and instructions, so participants
+can neither see nor change them. It bypasses all database rules: set it only on the server,
+never in a `REACT_APP_` setting.
 
 In `.env` (copied from [`.env.example`](../.env.example)):
 
@@ -79,6 +87,7 @@ In `.env` (copied from [`.env.example`](../.env.example)):
 COMPOSE_PROFILES=supabase
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_ANON_KEY=<anon key>
+SUPABASE_SERVICE_ROLE_KEY=<service_role key>
 ```
 
 ```bash
@@ -90,7 +99,7 @@ URL and anon key to browsers at start-up; changing them needs `docker compose up
 rebuild.
 
 **Self-hosted Supabase on the same computer:** browsers reach it at `http://localhost:8000`,
-but inside the TRAILS container "localhost" is the container itself. Set both addresses:
+but inside the LayAudit container "localhost" is the container itself. Set both addresses:
 
 ```bash
 SUPABASE_URL=http://host.docker.internal:8000     # for the relay
@@ -102,7 +111,7 @@ Models are set up as for the local backend: see
 
 ## 5. Check it works
 
-1. Open TRAILS → **I'm an investigator** → create an account → create a study → **Open** it
+1. Open LayAudit → **I'm an investigator** → create an account → create a study → **Open** it
    → generate an access code.
 2. In a private window: **I have an access code** → enter it → chat → end the conversation
    and complete the audit.
@@ -112,9 +121,9 @@ Models are set up as for the local backend: see
 
 ## Going to production
 
-- Put TRAILS (and a self-hosted Supabase) behind HTTPS, e.g. with Caddy or nginx, and set
+- Put LayAudit (and a self-hosted Supabase) behind HTTPS, e.g. with Caddy or nginx, and set
   `TRUST_PROXY=1` so rate limits see real client addresses. Use the https Supabase address.
-- Leave `ALLOWED_ORIGINS` empty (same-origin only) unless another site embeds TRAILS.
+- Leave `ALLOWED_ORIGINS` empty (same-origin only) unless another site embeds LayAudit.
 - List exactly the model servers studies may use in `OLLAMA_URLS` / `VLLM_URLS`
   (`OLLAMA_URLS=none` if there is no Ollama).
 - Self-hosted: replace every demo secret, keep Postgres off the public internet, configure
@@ -129,6 +138,7 @@ and set these environment variables (the host sets `PORT`):
 TRAILS_BACKEND=supabase
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_ANON_KEY=<anon key>
+SUPABASE_SERVICE_ROLE_KEY=<service_role key>   # secret
 TRUST_PROXY=1             # one proxy in front of the service
 OLLAMA_URLS=none          # a hosted service usually has no Ollama
 COMMERCIAL_CONNECTORS=true
@@ -143,6 +153,7 @@ Node 22 or later:
 npm ci && npm --prefix server ci
 npm run build
 TRAILS_BACKEND=supabase SUPABASE_URL=https://<project-ref>.supabase.co SUPABASE_ANON_KEY=<anon key> \
+SUPABASE_SERVICE_ROLE_KEY=<service_role key> \
   node server/server.js     # http://localhost:3000
 ```
 
@@ -150,6 +161,11 @@ TRAILS_BACKEND=supabase SUPABASE_URL=https://<project-ref>.supabase.co SUPABASE_
 
 - **Row-Level Security is on for every table.** A query that unexpectedly returns nothing is
   usually a policy doing its job; check the user's role in `study_members`.
+- **Closing a study** stops new participants, new conversations and new messages. People in the
+  middle can still end their chat and answer the questions.
+- **What participants can still see:** a model that runs in their browser (WebLLM) needs its
+  instructions there, so those studies can't hide them. Chat events are also saved from the
+  browser, so a determined participant could add a made-up reply to their own conversation.
 - **Access codes** are compared upper-case.
 - **The data model:** an investigator owns studies; `study_members` gives per-study roles, so
   one account can investigate one study and audit another. `auditor_sessions` group an

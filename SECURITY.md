@@ -1,6 +1,6 @@
 # Security policy
 
-TRAILS handles research data and model provider keys, so please report security problems
+LayAudit handles research data and model provider keys, so please report security problems
 privately and not in a public issue.
 
 ## Report a problem
@@ -14,7 +14,7 @@ participant data.
 
 Fixes go into the latest version on `main`. Older versions don't get separate fixes.
 
-## If you run TRAILS
+## If you run LayAudit
 
 [Security notes](README.md#security-notes) in the README explains what the relay and the
 database protect, and what you need to set up. In particular, the `local` backend has no

@@ -74,6 +74,7 @@ export function effectiveSystemPrompt(model, conversationControl) {
  *     assembled in Phase D, where provider routing + server-side keys live)
  *   - conversationControl: drives seeding at conversation start (SC-2 / D2)
  *   - evaluation: which surfaces render (components hardened in Phase C)
+ *   - agent: a study of recorded agent runs (absent for a chat study)
  *   - consent / launchCapture: carried through for the session
  *   - configVersion: provenance stamp (D9): the config schema version
  *   - configHash: a fingerprint of this exact config (changes with every edit)
@@ -91,10 +92,22 @@ export function effectiveSystemPrompt(model, conversationControl) {
  */
 export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
   const cfg = withStudyConfigDefaults(rawConfig);
-  if (strict) assertValidStudyConfig(cfg);
+  // What a participant gets from the database leaves out the settings they may not
+  // see (get_participant_study, migration 0008) and says which hash the full
+  // settings have. The relay fills in the rest; here, only check what is present.
+  const participantCopy = rawConfig?.participantCopy ?? null;
+  const relayRunsModel = Boolean(participantCopy?.relayRunsModel);
+  if (strict) {
+    assertValidStudyConfig(relayRunsModel
+      ? { ...cfg, models: cfg.models.map((m) => ({ ...m, baseUrl: m.baseUrl || 'http://not-shown.invalid' })) }
+      : cfg);
+  }
 
   const { limits } = cfg;
-  const n = limits.conversationsPerAuditor;
+  // In a study of recorded agent runs, everyone checks every run, one conversation
+  // each. With a live agent, each person directs one run.
+  const agent = cfg.agent ?? null;
+  const n = agent ? Math.max(1, agent.runs?.length || 0) : limits.conversationsPerAuditor;
   const model = cfg.models[0];
 
   return {
@@ -108,6 +121,8 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
 
     // --- session shape ---
     conversationsPerAuditor: n,
+
+    ...(agent ? { agent } : {}),
 
     // --- model the relay should call ---
     model: {
@@ -123,7 +138,10 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
     // model is framed on every turn without injecting a visible conversation turn.
     llmRelay: {
       ...modelToRelay(model),
-      systemPrompt: effectiveSystemPrompt(model, cfg.conversationControl),
+      // An agent has no chat to start, so no seed either.
+      systemPrompt: effectiveSystemPrompt(model, agent ? null : cfg.conversationControl),
+      // The relay looks up the model and instructions itself.
+      ...(relayRunsModel ? { fromStudy: true } : {}),
     },
 
     // --- conversation control: seeding handled at conversation start (Phase B step 3) ---
@@ -143,7 +161,10 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
         enabled: cfg.evaluation.questionnaire.enabled,
         schema: cfg.evaluation.questionnaire.schema ?? null,
       },
-      spanHighlighting: { enabled: cfg.evaluation.spanHighlighting.enabled },
+      spanHighlighting: {
+        enabled: cfg.evaluation.spanHighlighting.enabled,
+        categories: (cfg.evaluation.spanHighlighting.categories || []).map((c) => ({ ...c })),
+      },
     },
 
     // --- what auditors see while chatting ---
@@ -159,10 +180,12 @@ export function deriveRuntimeConfig(rawConfig, { strict = true } = {}) {
       code: (cfg.completion?.code || '').trim() || null,
       redirectUrl: (cfg.completion?.redirectUrl || '').trim() || null,
     },
+    // The completion code isn't sent until the participant has finished.
+    completionPending: Boolean(participantCopy) && !rawConfig.completion,
 
     // --- provenance (D9): tie collected data to the exact config in force ---
     configVersion: cfg.schemaVersion,
-    configHash: studyConfigHash(cfg),
+    configHash: participantCopy ? participantCopy.configHash ?? null : studyConfigHash(cfg),
   };
 }
 

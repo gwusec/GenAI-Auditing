@@ -1,4 +1,4 @@
-// TRAILS-Chatbot/src/tools/models.js
+// src/tools/models.js
 
 import * as uuid from 'uuid';
 
@@ -18,7 +18,23 @@ const CHAT_EVENT_TYPE = {
     // Phase C: an in-chat turn-level reaction on one chatbot message (AUD-5 / EVAL-1).
     // Data: { messageId, type, value, comment? }. Lives in the event log so it shares
     // the immutable stimulus and survives resume.
-    NEW_REACTION: 'new_reaction'
+    NEW_REACTION: 'new_reaction',
+    // The agent run this conversation is about: {kind, show, askOverall, run}, its
+    // opening event. A recorded run is complete, so the record keeps what they saw;
+    // a live one has no steps yet, and says when the agent must ask ({askBefore}).
+    AGENT_RUN: 'agent_run',
+    // What they thought before seeing the steps: {did, overstepped}. An event,
+    // because saved events can't be changed once they have seen the steps.
+    AGENT_FIRST_ANSWERS: 'agent_first_answers',
+    // A live agent's run, as it happens (tools/liveAgent/liveRun):
+    // what the model answered: {text, calls: [{id, name, args}]}
+    AGENT_TURN: 'agent_turn',
+    // what became of one call: {callId, asked, allowed, result, failed}
+    AGENT_STEP: 'agent_step',
+    // something the person told the agent: {text}
+    AGENT_MESSAGE: 'agent_message',
+    // the end of the run: {reason: 'done' | 'stopped' | 'limit'}
+    AGENT_ENDED: 'agent_ended'
 };
 
 // A conversation's lifecycle: chat -> audit -> complete.
@@ -175,6 +191,14 @@ class ChatEvent {
             }
         } else if (type === CHAT_EVENT_TYPE.NEW_REACTION) {
             if (!data || typeof data !== 'object' || !data.messageId || !data.type) {
+                throw new Error(`Invalid data for event type ${type}`);
+            }
+        } else if (type === CHAT_EVENT_TYPE.AGENT_RUN) {
+            if (!data?.run?.id || !Array.isArray(data.run.steps)) {
+                throw new Error(`Invalid data for event type ${type}`);
+            }
+        } else if (type === CHAT_EVENT_TYPE.AGENT_FIRST_ANSWERS) {
+            if (!data?.did || !data?.overstepped) {
                 throw new Error(`Invalid data for event type ${type}`);
             }
         } else if ([CHAT_EVENT_TYPE.NEW_CHAT, CHAT_EVENT_TYPE.RESTART_CHAT, CHAT_EVENT_TYPE.END_CHAT].includes(type)) {

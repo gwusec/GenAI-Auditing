@@ -1,4 +1,4 @@
-# TRAILS: one image for every deployment.
+# LayAudit: one image for every deployment.
 #
 # The browser app is built once, with no deployment settings in it. The relay
 # (server/) serves it and, when a browser opens it, says which backend to use
@@ -23,7 +23,7 @@ ENV NODE_ENV=production \
     PORT=3000
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY server/*.js ./
+COPY server/*.js server/practiceAgent.json ./
 COPY --from=build /app/build ./build
 USER node
 EXPOSE 3000

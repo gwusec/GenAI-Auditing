@@ -1,11 +1,13 @@
-# TRAILS Chatbot Audit Tool — Project Plan (single source of truth)
+# LayAudit — Project Plan (single source of truth)
 
 **Last updated:** 2026-07-10 · **Branch:** `audit-fixes` · **Tests:** 232 passing · `vite build` clean · `node --check` OK
 
 > Sequencing of remaining work lives in **`ROADMAP.md`** (9 phases to V1). Cross-cutting
 > technical decisions and aging risks are in **§9–§10** below.
 
-This is the **one** living plan for the TRAILS chatbot-audit web app. It replaces the
+LayAudit was called TRAILS until 2026-12-25 (README: which names stay).
+
+This is the **one** living plan for the LayAudit chatbot-audit web app. It replaces the
 previously scattered set of docs (the old `PLAN.md`, `docs/PRD.md`, `docs/AUDIT-FIX-PLAN.md`,
 the `docs/phase-*-scope.md` scope docs, `QA-findings.md`, `FIX-PLAN.md`, and the `PHASE0–4.md`
 execution logs) — all of which are consolidated here and removed. The separate
@@ -89,7 +91,7 @@ Status: ✅ done · 🟡 partial · ⬜ not started.
 | EVAL-1 | Capture turn reactions | MVP | ✅ |
 | EVAL-2 | Capture questionnaire responses keyed to conversation | MVP | ✅ |
 | EVAL-3 | Capture span annotations with stable offsets + quoted text | MVP | ✅ |
-| EVAL-4 | Span category taxonomy | Later | ⬜ |
+| EVAL-4 | Span category taxonomy | Later | ✅ |
 | EVAL-5 | Capture pairwise preference (Arena) | V1 | ⬜ |
 | EVAL-6 | Conversation as append-only event log | MVP | ✅ |
 
@@ -101,7 +103,7 @@ Status: ✅ done · 🟡 partial · ⬜ not started.
 | DASH-3 | Basic aggregate graphs | MVP | ✅ |
 | DASH-4 | Export all data as tidy/long CSV + JSON | MVP | ✅ |
 | DASH-5 | Near-real-time observability | Later | ⬜ |
-| DASH-6 | Richer in-app analysis | Later | ⬜ |
+| DASH-6 | Richer in-app analysis | Later | 🟡 (findings page done; charts and analysis across studies not started) |
 
 ### MOD — Models & relay
 | ID | Requirement | Pri | Status |
@@ -267,8 +269,12 @@ account can hold*, not two separate account types.
 
 ### C. Setup / study-config rework  (extends SC-4/6/7/8, UX-1)
 - **[1] Setup screen reorganization** — another major UI rework; more organized layout.
+  **Done 2026-12-11:** grouped sections with ✓ / problem counts, sub-cards, Back / Next, a
+  Questionnaire section, and Review & share with a one-page summary.
 - **[20] Audit-question builder.** Question setup is out of proportion (title bar + questions
   oversized); add **multi-page** questionnaires; design a proper in-app survey maker for setup.
+  **Done 2026-12-11:** compact rows, page tabs, move / duplicate, choices keep their values,
+  dropdown / yes-no / number, and a live preview; `survey-core` only.
 - **[21] More template questionnaires** beyond the fairness/bias pair (SC-8).
 - **[16] Editable principles + sidebar message.** Add/remove the conversation "principles";
   add/remove the sidebar guidance message (e.g. "on average a user needs ~7 messages").
@@ -292,6 +298,7 @@ account can hold*, not two separate account types.
 - **[19] Click-to-scroll.** Clicking a highlight at the top scrolls the chat to bring that
   span into focus.
 - **[20] Audit screen sizing** (see C) — proportions of the questions view need fixing.
+  **Done 2026-12-11:** smaller questionnaire text, and a progress bar for multi-page questionnaires.
 
 ### F. Connectors & packaging  (extends MOD-2, DEP-4)
 - **[3] Remote auditors.** Today it assumes investigator + auditor share one machine. When
@@ -504,7 +511,7 @@ the mapping is at the end.
 | Docs | 7 Markdown files that disagree (e.g. migration lists) | README + `docs/` + PLAN.md |
 
 ### Target shape
-- **Deployment config (`TrailsConfig`)**, one runtime object: backend (`local` | `supabase`),
+- **Deployment config (`LayAuditConfig`)**, one runtime object: backend (`local` | `supabase`),
   Supabase URL/key, relay URL, enabled connectors, debug. The Docker build reads it from the
   relay at start-up; the npm package takes it as props. (Build-time `REACT_APP_*` flags can't
   work for a published package.)
@@ -561,16 +568,16 @@ the mapping is at the end.
   import.
 
 **C3 — One config, one backend.**
-- Add `TrailsConfig` + a `Backend` context; remove `AppConfig`, module singletons,
+- Add `LayAuditConfig` + a `Backend` context; remove `AppConfig`, module singletons,
   `REACT_APP_STUDY_ID`, and the `store.studyId` mutation.
 - Every conversation carries its own `studyId`, `sessionId`, `userId` (fixes cross-study mixing
   in local exports and the Supabase insert with a null `study_id`).
 - Type these seams first (D2).
-- *Done when:* the only `REACT_APP_*` flags left are the ones that seed `TrailsConfig`.
-- *As built (2026-11-16):* `src/config/trailsConfig.js` (one `REACT_APP_BACKEND=local|supabase`
+- *Done when:* the only `REACT_APP_*` flags left are the ones that seed `LayAuditConfig`.
+- *As built (2026-11-16):* `src/config/layauditConfig.js` (one `REACT_APP_BACKEND=local|supabase`
   switch; the four old flags still work, with a warning), `src/backend/` (`createBackend` →
   `{ auth, studies, sessions, conversations, relay }`, all local or all Supabase on one client;
-  `TrailsProvider` / `useBackend` / `useTrailsConfig` / `useRelayConfig`), and
+  `LayAuditProvider` / `useBackend` / `useLayAuditConfig` / `useRelayConfig`), and
   `src/session/SessionContext.jsx` (App builds one `ConversationHandler` + API client per audit
   session). Deleted: `AppConfig`, `db.js`, `supabaseClient.js`, every `get*()` singleton,
   `setPersistenceOverride`, `REACT_APP_STUDY_ID`, the `store.studyId` mutation, and axios in
@@ -579,7 +586,7 @@ the mapping is at the end.
   page offers separately as "not linked to a study". The demo uses its own IndexedDB
   (`trailsDemo`). Auditor sessions are opened before the audit session mounts, so new
   conversations carry the session id. **D2 note:** the seams are typed with JSDoc
-  (`ConversationScope`, `ConversationStore`, `Backend`, `TrailsConfig`, `RelayClient`) rather
+  (`ConversationScope`, `ConversationStore`, `Backend`, `LayAuditConfig`, `RelayClient`) rather
   than TypeScript; TypeScript adoption stays with ROADMAP Phase 8 / C6.
 
 **C4 — One shell, one study editor, shared views.**
@@ -651,7 +658,7 @@ the mapping is at the end.
 **C6 — Packaging and docs.**
 - One Dockerfile + one compose file with `local` and `supabase` profiles; config supplied at
   start-up.
-- A real library build for the npm package (`TrailsConfig` as props; ship compiled CSS per D1).
+- A real library build for the npm package (`LayAuditConfig` as props; ship compiled CSS per D1).
 - Fold the docs into README, `docs/deploy-local.md`, `docs/deploy-supabase.md` and PLAN.md, with
   one correct migration list (today `supabase/SETUP.md` lists only 0001–0002 and `README.md`
   0001–0003).
@@ -660,19 +667,19 @@ the mapping is at the end.
   `TRAILS_BACKEND`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_PUBLIC_URL` (the browsers'
   address when the relay reaches Supabase by another one). The app fetches it before rendering
   (`src/config/runtimeConfig.js`); its values override the build's `REACT_APP_*`, which now only
-  matter for dev builds and static hosts. Invalid settings show a "TRAILS isn't configured
+  matter for dev builds and static hosts. Invalid settings show a "LayAudit isn't configured
   correctly" page that says where to fix them. Empty settings count as unset (Compose passes
   unset ones as `""`). One `Dockerfile` (no build-time settings; runs as `node`, health check
   on `/api/health`) and one `docker-compose.yml` with `local` and `supabase` profiles and an
   explicit list of passed-through settings (no `env_file`, so dev `REACT_APP_*` values never
   reach a container); `self-host/` and `render.env` are gone. Checked: the image built and ran
   with each backend; the `local` profile came up healthy and chatted with a stand-in model on
-  the host. `TrailsApp` (`src/TrailsApp.jsx`) is the whole app: `config`, `routing`,
+  the host. `LayAuditApp` (`src/LayAuditApp.jsx`) is the whole app: `config`, `routing`,
   `basePath`, `initialPath`, `onSessionComplete`; the router gained `basePath` and `useHref`
   (the study editor's join link uses it). `npm run build:lib` (`vite.lib.config.js`) builds
-  `dist/trails.js` (ESM, dependencies external, React a peer) and `dist/trails.css` (Tailwind
-  + SurveyJS styles), with hand-written types in `types/trails.d.ts`; `npm pack` ships 7 files.
-  Checked in a scratch Vite + TypeScript project and in a host page that embeds TRAILS under
+  `dist/layaudit.js` (ESM, dependencies external, React a peer) and `dist/layaudit.css` (Tailwind
+  + SurveyJS styles), with hand-written types in `types/layaudit.d.ts`; `npm pack` ships 7 files.
+  Checked in a scratch Vite + TypeScript project and in a host page that embeds LayAudit under
   `/trails` and chats through a relay on another origin. `App.jsx` is now `AuditSession.jsx`.
   `npm run relay` runs the relay in development mode on :3001 and `npm run dev` forwards `/api`
   and `/chat` to it. `date-fns` (unused) is gone. Docs: README (run, develop, configuration
@@ -682,7 +689,7 @@ the mapping is at the end.
   CI also builds the package and builds and starts the image.
   *Follow-ups:* the 3 `npm audit` advisories open since C5 (cross-spawn, dompurify, ws) were
   fixed in the next commit by updating just those packages; dompurify's floor is now ^3.5.1
-  (TRAILS never used the affected `SAFE_FOR_TEMPLATES` option). Found while trying the
+  (LayAudit never used the affected `SAFE_FOR_TEMPLATES` option). Found while trying the
   build (both already on `main`): a highlight dragged from one bullet into the next landed in
   the wrong place and was saved with text that didn't match it (the selection direction was
   guessed by comparing offsets in two different text nodes, and the mark was injected into
@@ -711,6 +718,16 @@ the mapping is at the end.
   old chat. Each visit now starts fresh (`startDemoVisit` in `Feature0Shell.jsx` clears the
   `trailsDemo` database and the demo's timer); a refresh in the same tab keeps the
   conversation, and "Exit demo" ends the visit.
+  Since 2026-12-25 `/demo` opens on a guided example (`src/demo/`): one prepared conversation,
+  highlights, two questions and the exported data, with no model or download. The live chat moved
+  to `/demo/live` as an optional second step, on computers that can run it.
+  Since 2026-12-25 highlights can have a problem category (EVAL-4), saved in their `label` field.
+  Investigators edit the list under Audit steps; studies saved before this have none, so their
+  screens and config hash don't change. `/studies/:id/findings` (DASH-6, `src/feature0/findings/`,
+  logic in `src/tools/findings/`) counts people per category. It compares participants word by
+  word only on a fixed opening message, the one text they all saw. Words
+  selected by touch get a "Highlight the selected words" button, as in the guided demo
+  (`ChatMessages/useTouchSelection.js`, used by both).
   Before publishing the
   package: pick its name, drop `"private": true`, set the version. Its stylesheet includes
   Tailwind's preflight, which resets the host page too. TypeScript beyond the package's types

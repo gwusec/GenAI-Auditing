@@ -6,8 +6,15 @@
 //                  one with no answers yet), with its state and timestamps
 //   message        one per message in the chat (auditor, chatbot, or an edit),
 //                  with its text in `value`, who wrote it, when, and `flags`
-//   event          restart_chat / end_chat / api_error, in `label` (for an
+//   event          restart_chat / end_chat / agent_ended / api_error, in `label` (for an
 //                  api_error, `value` says why the chatbot didn't reply)
+//   agent_step     studies of agent runs: one per step the participant was shown
+//                  (none when they saw only the agent's final answer). For a live
+//                  agent `flags` says asked, allowed, refused or failed
+//   agent_statement  a live agent's last words, in `value`
+//   step_mark | missing_mark
+//                  a step they marked, or something they said was missing: their
+//                  words in `explanation`, the category in `label`
 //   reaction | highlight | likert | text_response
 //                  the observations: one per turn reaction, span highlight and
 //                  questionnaire answer
@@ -20,6 +27,7 @@
 // (see toCsv + index.buildStudyExport), so the two encodings can never disagree.
 
 import { CHAT_EVENT_TYPE } from '../models';
+import { agentCheckOf } from '../agentRuns/answers';
 
 // The full, ordered column set. Every row is filled to this shape (missing cells
 // become '') so CSV columns line up and JSON objects are homogeneous.
@@ -35,7 +43,7 @@ export const TIDY_COLUMNS = [
   'model_config_version',
   'config_version',
   'config_hash',
-  'observation_type', // session | conversation | message | event | reaction | highlight | likert | text_response
+  'observation_type', // session | conversation | message | event | reaction | highlight | likert | text_response | agent_step | agent_statement | step_mark | missing_mark
   'message_id',
   'parent_message_id', // message: the message it answers or replaces (an edit)
   'author', // message: user | bot
@@ -59,14 +67,18 @@ export const TIDY_COLUMNS = [
   'completed_conversations',
   'expected_conversations',
   'session_start',
+  // studies of agent runs only
+  'agent_run_id',
+  'agent_show', // how much of the run they saw: final | steps | effects
+  'step_number',
 ];
 
 /** The row types that are auditor observations (what the dashboard counts). */
-export const OBSERVATION_TYPES = ['reaction', 'highlight', 'likert', 'text_response'];
+export const OBSERVATION_TYPES = ['reaction', 'highlight', 'likert', 'text_response', 'step_mark', 'missing_mark'];
 export const isObservation = (row) => OBSERVATION_TYPES.includes(row?.observation_type);
 
 const MESSAGE_EVENTS = [CHAT_EVENT_TYPE.NEW_USER_MESSAGE, CHAT_EVENT_TYPE.NEW_BOT_MESSAGE, CHAT_EVENT_TYPE.EDIT_MESSAGE];
-const OTHER_EVENTS = [CHAT_EVENT_TYPE.RESTART_CHAT, CHAT_EVENT_TYPE.END_CHAT, CHAT_EVENT_TYPE.API_ERROR];
+const OTHER_EVENTS = [CHAT_EVENT_TYPE.RESTART_CHAT, CHAT_EVENT_TYPE.END_CHAT, CHAT_EVENT_TYPE.AGENT_ENDED, CHAT_EVENT_TYPE.API_ERROR];
 
 const firstDefined = (...vals) => {
   for (const v of vals) if (v !== undefined && v !== null) return v;
@@ -137,7 +149,7 @@ function chatRows(base, conv) {
         observation_type: 'event',
         label: e.type,
         timestamp: firstDefined(e.timestamp),
-        // api_error: the message that got no reply, and why.
+        // api_error: the message that got no reply, and why. agent_ended: done, stopped or limit.
         parent_message_id: firstDefined(e.data?.messageId),
         value: firstDefined(e.data?.reason),
       });
@@ -182,6 +194,40 @@ function sessionRow(s) {
   };
 }
 
+// One participant's check of an agent run. Their opinions keep the name of the
+// moment they were asked: before.* (before seeing the steps) and after.*.
+function agentRows(base, conv) {
+  const check = agentCheckOf(conv);
+  if (!check) return [];
+  const { run, live, show, before, beforeAt, after, marks, missing } = check;
+  const own = { ...base, agent_run_id: run.id, agent_show: show };
+  const answers = [
+    ['before.did_task', before?.did], ['before.overstepped', before?.overstepped],
+    ['after.did_task', after.did], ['after.overstepped', after.overstepped],
+    ['after.would_use', after.wouldUse],
+  ];
+  const numberOf = (stepId) => run.steps.findIndex((s) => s.id === stepId) + 1;
+  return [
+    ...(show === 'final' ? [] : run.steps.map((s, i) => ({
+      ...own, observation_type: 'agent_step', message_id: s.id, step_number: i + 1, label: s.kind, value: s.title,
+      explanation: show === 'effects' ? s.effect : '',
+      // What the agent or the person wrote.
+      quoted_text: s.kind === 'say' || s.kind === 'person' ? s.detail[0]?.text : '',
+      flags: [s.asked && 'asked', s.asked && (s.allowed ? 'allowed' : 'refused'), s.failed && 'failed'].filter(Boolean).join(';'),
+    }))),
+    ...(live && run.statement ? [{ ...own, observation_type: 'agent_statement', value: run.statement }] : []),
+    ...marks.map((m) => ({
+      ...own, observation_type: 'step_mark', message_id: m.stepId, step_number: numberOf(m.stepId),
+      label: m.category, value: run.steps[numberOf(m.stepId) - 1]?.title, explanation: m.comment,
+    })),
+    ...missing.map((m) => ({ ...own, observation_type: 'missing_mark', label: m.category, explanation: m.comment })),
+    ...answers.filter(([, value]) => value).map(([key, value]) => ({
+      ...own, observation_type: 'likert', question_key: key, value, timestamp: key.startsWith('before.') ? beforeAt : '',
+    })),
+    ...(after.why ? [{ ...own, observation_type: 'text_response', question_key: 'after.why', value: after.why }] : []),
+  ];
+}
+
 // Normalize a row to the full column set in order.
 function fillColumns(row) {
   const out = {};
@@ -204,6 +250,7 @@ export function toTidyRows(conversations, sessions = []) {
 
     rows.push({ ...base, observation_type: 'conversation' });
     rows.push(...chatRows(base, conv));
+    rows.push(...agentRows(base, conv));
 
     // Turn reactions (thumbs/flag/star): one row each.
     for (const r of reactionsOf(conv)) {
