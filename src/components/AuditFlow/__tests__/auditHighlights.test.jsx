@@ -147,3 +147,30 @@ test('shorten cuts at a word boundary near the limit', () => {
     expect(cut.length).toBeLessThanOrEqual(31);
     expect(cut).not.toMatch(/\s…$/);
 });
+
+test('a reload during the questionnaire comes back to it with the answers', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ highlights: [A], step: 1, answers: { why: 'It said so' }, page: 0 }));
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const evaluation = {
+        spanHighlighting: { enabled: true },
+        questionnaire: { enabled: true, schema: { elements: [{ type: 'comment', name: 'why', title: 'Why?' }] } },
+    };
+    act(() => root.render(
+        <SessionProvider value={{ handler: makeHandler(), config: { evaluation }, userId: 'u', scope: {} }}>
+            <AuditFlow conversationId="c1" />
+        </SessionProvider>,
+    ));
+    expect(container.textContent).toContain('Step 2 of 2');
+    const answer = container.querySelector('textarea');
+    expect(answer.value).toBe('It said so');
+    act(() => typeInto(answer, 'It said so twice'));
+    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY));
+    expect(saved).toMatchObject({ step: 1, answers: { why: 'It said so twice' } });
+    expect(saved.highlights).toHaveLength(1);
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+});
