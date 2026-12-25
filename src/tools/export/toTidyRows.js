@@ -6,7 +6,8 @@
 //                  one with no answers yet), with its state and timestamps
 //   message        one per message in the chat (auditor, chatbot, or an edit),
 //                  with its text in `value`, who wrote it, when, and `flags`
-//   event          restart_chat / end_chat / api_error, in `label`
+//   event          restart_chat / end_chat / api_error, in `label` (for an
+//                  api_error, `value` says why the chatbot didn't reply)
 //   reaction | highlight | likert | text_response
 //                  the observations: one per turn reaction, span highlight and
 //                  questionnaire answer
@@ -131,7 +132,15 @@ function chatRows(base, conv) {
         value: firstDefined(m.content),
       });
     } else if (OTHER_EVENTS.includes(e.type)) {
-      rows.push({ ...base, observation_type: 'event', label: e.type, timestamp: firstDefined(e.timestamp) });
+      rows.push({
+        ...base,
+        observation_type: 'event',
+        label: e.type,
+        timestamp: firstDefined(e.timestamp),
+        // api_error: the message that got no reply, and why.
+        parent_message_id: firstDefined(e.data?.messageId),
+        value: firstDefined(e.data?.reason),
+      });
     }
   });
   return rows;

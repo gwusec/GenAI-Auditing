@@ -136,7 +136,8 @@ class Message {
         this.timestamp = Date.now();
         this.referencedMessageId = referencedMessageId;
         this.isEdited = isEdited;
-        // A bot reply cut off because the chat ended while it was still coming.
+        // A bot reply cut off because the chat ended, or the connection to the
+        // model failed, while it was still coming.
         // Only present when true, so older event logs look the same.
         if (interrupted) this.interrupted = true;
     }
@@ -176,8 +177,14 @@ class ChatEvent {
             if (!data || typeof data !== 'object' || !data.messageId || !data.type) {
                 throw new Error(`Invalid data for event type ${type}`);
             }
-        } else if ([CHAT_EVENT_TYPE.NEW_CHAT, CHAT_EVENT_TYPE.RESTART_CHAT, CHAT_EVENT_TYPE.END_CHAT, CHAT_EVENT_TYPE.API_ERROR].includes(type)) {
+        } else if ([CHAT_EVENT_TYPE.NEW_CHAT, CHAT_EVENT_TYPE.RESTART_CHAT, CHAT_EVENT_TYPE.END_CHAT].includes(type)) {
             if (data !== null) {
+                throw new Error(`Invalid data type for event type ${type}`);
+            }
+        } else if (type === CHAT_EVENT_TYPE.API_ERROR) {
+            // {messageId, reason}: the message that got no reply, and why. Older
+            // logs have null here.
+            if (data !== null && typeof data !== 'object') {
                 throw new Error(`Invalid data type for event type ${type}`);
             }
         }

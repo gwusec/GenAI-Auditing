@@ -10,6 +10,13 @@ import { applyConversationControl } from './studyConfig/conversationControl';
 import { makeReactionData } from './audit/reactions';
 import { isConversationClosedError } from './stores/ConversationStore';
 
+const NO_REASON = 'The chatbot did not send a reply.';
+const describeReplyError = (err) => {
+    // What browsers throw when a request never reached the server.
+    if (err instanceof TypeError) return "Couldn't reach the server. Check your internet connection.";
+    return err?.message || NO_REASON;
+};
+
 export class ConversationHandler extends EventEmitter {
     /**
      * @param {object} options
@@ -38,6 +45,31 @@ export class ConversationHandler extends EventEmitter {
         // The model reply still coming, so ending the chat can stop it (stopReply).
         this._replyController = null;
         this._pendingReply = null;
+        // Set while the latest user message has no (complete) reply because the
+        // model failed: {messageId, reason}. The chat shows it with a Retry button.
+        this.replyFailure = null;
+    }
+
+    _setReplyFailure(failure) {
+        this.replyFailure = failure;
+        this.emit('replyFailureUpdated', failure);
+    }
+    getReplyFailure() { return this.replyFailure; }
+    registerOnReplyFailureUpdated(cb) { this.on('replyFailureUpdated', cb); }
+    unregisterOnReplyFailureUpdated(cb) { this.removeListener('replyFailureUpdated', cb); }
+
+    // A chat opened again (a reload) may have stopped at a message without a
+    // reply: the model failed, or the page closed while the reply was coming.
+    _findReplyFailure(conversation) {
+        if (conversation?.state !== STATE.CHAT || this._pendingReply) return null;
+        const last = conversation.chatEvents.filter((e) => e.type !== CHAT_EVENT_TYPE.NEW_REACTION).at(-1);
+        const user = this.contextMessages[this.lastUserMessageIndex];
+        if (!last || !user) return null;
+        if (last.type === CHAT_EVENT_TYPE.API_ERROR) return { messageId: user.id, reason: last.data?.reason || NO_REASON };
+        if (last.type === CHAT_EVENT_TYPE.NEW_USER_MESSAGE || last.type === CHAT_EVENT_TYPE.EDIT_MESSAGE) {
+            return { messageId: user.id, reason: NO_REASON };
+        }
+        return null;
     }
 
     // --- streaming reply state (UI subscribes via registerOnStreamingUpdated) ---
@@ -52,15 +84,17 @@ export class ConversationHandler extends EventEmitter {
 
     // Send the current context to the model, streaming tokens into the transient
     // buffer as they arrive. Returns {status, data}, {status: 'error400', error},
-    // or {status: 'aborted', partial} when `signal` stopped it.
+    // or {status: 'aborted', partial} when `signal` stopped it. When it throws, the
+    // error's `partial` holds the text that had arrived.
     async _streamReply(signal) {
         this._beginStreaming();
+        let partial = '';
         try {
             return await this.apiClient.sendChatMessageStream(this.contextMessages, {
                 llmRelay: this.config.llmRelay,
                 pid: this.scope.userId ?? null,
                 signal,
-                onToken: (delta) => this._appendStreaming(delta),
+                onToken: (delta) => { partial += delta; this._appendStreaming(delta); },
                 // WebLLM surfaces in-browser model-load progress here (a status string
                 // to show in the transient bubble, or null to reset before tokens).
                 onStatus: (text) => {
@@ -68,6 +102,8 @@ export class ConversationHandler extends EventEmitter {
                     this.emit('streamingUpdated', this.streamingContent);
                 },
             });
+        } catch (err) {
+            throw Object.assign(err instanceof Error ? err : new Error(String(err)), { partial });
         } finally {
             this._endStreaming();
         }
@@ -75,17 +111,15 @@ export class ConversationHandler extends EventEmitter {
 
     // Ask the model to answer the latest user message (new or edited) and append
     // its reply. If the chat ends while the reply is still coming (stopReply),
-    // the text that arrived is kept, marked as cut off.
+    // the text that arrived is kept, marked as cut off. A failure is recorded in
+    // the event log and reported through replyFailure, never thrown: the user's
+    // message is already saved, and retryReply() can ask again.
     async _reply(conversationId, referencedMessageId) {
         const controller = new AbortController();
         this._replyController = controller;
         const run = (async () => {
             const response = await this._streamReply(controller.signal);
-            if (response?.status === 'error400') {
-                this.lastApiError = response.error || null;
-                await this.addChatEvent(conversationId, new ChatEvent(CHAT_EVENT_TYPE.API_ERROR, null));
-                return;
-            }
+            if (response?.status === 'error400') throw new Error(response.error || NO_REASON);
             let content;
             let interrupted = false;
             if (response?.status === 'aborted') {
@@ -94,24 +128,57 @@ export class ConversationHandler extends EventEmitter {
                 interrupted = true;
             } else {
                 content = response?.data?.body?.message?.content;
-                if (!content) throw new Error('Invalid API response structure');
+                if (!content) throw new Error('The chatbot sent an empty reply.');
             }
-            const message = new Message({ author: 'bot', content, referencedMessageId, interrupted });
-            await this.addChatEvent(conversationId, new ChatEvent(CHAT_EVENT_TYPE.NEW_BOT_MESSAGE, message));
+            await this._saveReply(conversationId, { content, referencedMessageId, interrupted });
         })();
-        this._pendingReply = run;
+        this._pendingReply = this._recordFailure(run, conversationId, referencedMessageId);
         try {
-            await run;
-        } catch (err) {
-            // The chat was ended elsewhere (e.g. another tab) while the reply was
-            // coming; the store refused the late reply, which is what we want.
-            if (!isConversationClosedError(err)) throw err;
+            await this._pendingReply;
         } finally {
-            if (this._pendingReply === run) {
+            if (this._replyController === controller) {
                 this._pendingReply = null;
                 this._replyController = null;
             }
         }
+    }
+
+    _saveReply(conversationId, { content, referencedMessageId, interrupted = false }) {
+        const message = new Message({ author: 'bot', content, referencedMessageId, interrupted });
+        return this.addChatEvent(conversationId, new ChatEvent(CHAT_EVENT_TYPE.NEW_BOT_MESSAGE, message));
+    }
+
+    // Wait for a reply; if it fails, keep what arrived and record why.
+    async _recordFailure(reply, conversationId, messageId) {
+        try {
+            await reply;
+        } catch (err) {
+            // The chat was ended elsewhere (e.g. another tab) while the reply was
+            // coming; the store refused the late reply, which is what we want.
+            if (isConversationClosedError(err)) return;
+            console.error('The model did not reply:', err);
+            const reason = describeReplyError(err);
+            try {
+                if (err.partial) await this._saveReply(conversationId, { content: err.partial, referencedMessageId: messageId, interrupted: true });
+                await this.addChatEvent(conversationId, new ChatEvent(CHAT_EVENT_TYPE.API_ERROR, { messageId, reason }));
+            } catch (saveErr) {
+                if (isConversationClosedError(saveErr)) return;
+                console.error('Could not record the failed reply:', saveErr);
+            }
+            this._setReplyFailure({ messageId, reason });
+        }
+    }
+
+    /**
+     * Ask the model again for the message whose reply failed. The message isn't
+     * sent a second time, and a reply that was cut off is left out of the context.
+     */
+    async retryReply(conversationId) {
+        const failure = this.replyFailure;
+        if (!failure || this._pendingReply) return;
+        this._setReplyFailure(null);
+        this.contextMessages = this.contextMessages.slice(0, this.lastUserMessageIndex + 1);
+        await this._reply(conversationId, failure.messageId);
     }
 
     /** Stop the model reply that is still coming, if any, and wait until what arrived is saved. */
@@ -119,12 +186,15 @@ export class ConversationHandler extends EventEmitter {
         const pending = this._pendingReply;
         if (!pending) return;
         if (this._replyController) this._replyController.abort();
-        try { await pending; } catch (_) { /* the sender reports it */ }
+        await pending;
     }
 
     async setActiveConversation(conversationId) {
         this.currentConversation = await this.store.getConversationById(conversationId);
         this.buildVisibleMessages(this.currentConversation);
+        // Also the context, so the last message can be edited or retried right away.
+        this.buildContext(this.currentConversation);
+        this._setReplyFailure(this._findReplyFailure(this.currentConversation));
         return this.currentConversation;
     }
 
@@ -195,14 +265,6 @@ export class ConversationHandler extends EventEmitter {
         this.removeListener('visibleChatUpdated', callback);
     }
 
-    registerOnError(callback) {
-        this.on('TRAILS_API_error', callback);
-    }
-
-    unregisterOnError(callback) {
-        this.removeListener('TRAILS_API_error', callback);
-    }
-
     async addChatEvent(conversationId, event) {
         if (!conversationId) throw new Error('Invalid conversation ID');
         if (!event) throw new Error('Event is undefined');
@@ -230,6 +292,7 @@ export class ConversationHandler extends EventEmitter {
             switch (event.type) {
                 case CHAT_EVENT_TYPE.NEW_USER_MESSAGE:
                 case CHAT_EVENT_TYPE.EDIT_MESSAGE:
+                    this._setReplyFailure(null);
                     this.buildVisibleMessages(conversation);
                     this.buildContext(conversation);
                     // The reply references the message it answers (for an edit,
@@ -239,18 +302,13 @@ export class ConversationHandler extends EventEmitter {
 
                 case CHAT_EVENT_TYPE.NEW_BOT_MESSAGE:
                 case CHAT_EVENT_TYPE.RESTART_CHAT:
+                    this._setReplyFailure(null);
                     this.buildVisibleMessages(conversation);
                     this.buildContext(conversation);
                     break;
 
                 case CHAT_EVENT_TYPE.END_CHAT:
                     this.emit('stateUpdated', conversation.state);
-                    break;
-
-                case CHAT_EVENT_TYPE.API_ERROR:
-                    // Listeners get the relay's explanation, when it gave one.
-                    this.emit('TRAILS_API_error', this.lastApiError || null);
-                    this.lastApiError = null;
                     break;
 
                 default:
@@ -313,6 +371,13 @@ export class ConversationHandler extends EventEmitter {
                     message.referencedMessageId &&
                     Object.hasOwn(messageEdits, message.referencedMessageId)
                 ) continue;
+
+                // A reply that was cut off and then asked for again: keep the new one.
+                if (event.type === CHAT_EVENT_TYPE.NEW_BOT_MESSAGE && message.referencedMessageId) {
+                    this.contextMessages = this.contextMessages.filter(
+                        (m) => m.author === 'user' || m.referencedMessageId !== message.referencedMessageId,
+                    );
+                }
 
                 // Add message to context
                 this.contextMessages.push(message);

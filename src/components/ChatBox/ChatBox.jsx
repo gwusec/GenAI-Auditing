@@ -13,16 +13,27 @@ import { Badge } from '../ui/badge';
 import { Tooltip } from '../ui/tooltip';
 import { Info as InfoIcon } from '../ui/icons';
 
+// Every order equally likely (Fisher-Yates).
+export function shuffled(items) {
+    const out = [...items];
+    for (let i = out.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+}
+
 // `principles` comes from the study config (config.guidance.principles): each
 // entry is "Title: description". They are shown in a random order per session.
 const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTutorialStart, onTutorialEnd, principles = [] }) => {
-    const { handler: conversationHandler } = useSession();
+    const { handler: conversationHandler, scope } = useSession();
     const principlesInRandomOrder = useMemo(
-        () => [...principles].sort(() => 0.5 - Math.random()),
+        () => shuffled(principles),
         [principles],
     );
     const [messages, setMessages] = useState([]);
     const [error, setError] = useState(null);
+    const [replyFailure, setReplyFailure] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
     const [editingMessageId, setEditingMessageId] = useState(null);
     const [editedContent, setEditedContent] = useState('');
@@ -51,11 +62,14 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
 
         // Listen for updates
         updateMessages();
+        setReplyFailure(conversationHandler.getReplyFailure());
         conversationHandler.registerOnVisibleChatUpdated(updateMessages);
+        conversationHandler.registerOnReplyFailureUpdated(setReplyFailure);
 
         // Cleanup
         return () => {
             conversationHandler.unregisterOnVisibleChatUpdated(updateMessages);
+            conversationHandler.unregisterOnReplyFailureUpdated(setReplyFailure);
         };
     }, [conversationHandler, conversation, onTutorialComplete, tutorialCompleted]);
 
@@ -74,8 +88,10 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
         }
     }, [showTutorial]);
 
+    // Returns false when the message wasn't saved, so the form can keep its text.
+    // (A failed reply is not an error here: see replyFailure.)
     const handleSendChatMessage = async (content) => {
-        if (!isActive || isLoading) return;
+        if (!isActive || isLoading) return false;
 
         setIsLoading(true);
         setError(null);
@@ -90,9 +106,22 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
                 content: content,
             });
             await conversationHandler.addChatEvent(conversation.id, new ChatEvent(CHAT_EVENT_TYPE.NEW_USER_MESSAGE, userMessage));
+            return true;
         } catch (error) {
             console.error('Error in chat sequence:', error);
-            setError('Failed to send message. (1) Please try again, or (2) reload the page. If error persists, please contact researchers.');
+            setError("Your message couldn't be saved. Check your internet connection and send it again. If this keeps happening, contact the researchers.");
+            return false;
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleRetryReply = async () => {
+        if (!isActive || isLoading) return;
+        setIsLoading(true);
+        setError(null);
+        try {
+            await conversationHandler.retryReply(conversation.id);
         } finally {
             setIsLoading(false);
         }
@@ -111,25 +140,28 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
     };
 
     const handleSaveEdit = async () => {
-        if (!editingMessageId || isLoading) return;
+        if (!editingMessageId || isLoading || !editedContent.trim()) return;
+        const messageId = editingMessageId;
         setIsLoading(true);
+        setError(null);
+        setEditingMessageId(null);
 
         try {
             const editedMessage = new Message({
                 conversationID: conversation.id,
                 author: 'user',
                 content: editedContent,
-                referencedMessageId: editingMessageId
+                referencedMessageId: messageId
             });
 
             const editEvent = new ChatEvent(CHAT_EVENT_TYPE.EDIT_MESSAGE, editedMessage, conversation.id);
 
             await conversationHandler.addChatEvent(conversation.id, editEvent);
 
-            setEditingMessageId(null);
             setEditedContent('');
         } catch (error) {
             console.error('Error saving edited message:', error);
+            setEditingMessageId(messageId); // back to editing, with the text
             setError('Failed to save edited message. Please try again.');
         } finally {
             setIsLoading(false);
@@ -184,6 +216,8 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
                             isLoading={isLoading}
                             error={error}
                             setError={setError}
+                            replyFailure={isActive ? replyFailure : null}
+                            onRetryReply={handleRetryReply}
                             isScrollToBottom={true}
                             canEditLastMessage={() => conversationHandler.canEditLastMessage()}
                         />
@@ -244,6 +278,7 @@ const ChatBox = ({ conversation, isActive, setLoading, onTutorialComplete, onTut
                                     <MessageForm
                                         onsendChatMessage={handleSendChatMessage}
                                         disabled={isLoading}
+                                        storageNote={scope?.studyId === 'demo' ? 'Demo: not used for research' : undefined}
                                     />
                                     {/* Action buttons */}
                                     <Box className={styles['action-buttons']}>

@@ -134,6 +134,9 @@ const ChatMessages = ({
     isScrollToBottom = false,
     error = null,
     setError = () => { },
+    // {messageId, reason} when the chatbot couldn't answer the latest message.
+    replyFailure = null,
+    onRetryReply = null,
     canEditLastMessage = () => false,
     // A transcript shown after the chat ended (audit steps, finished screen):
     // no reaction controls, since the chat they belong to is over.
@@ -192,19 +195,28 @@ const ChatMessages = ({
 
     useEffect(() => {
         if (isScrollToBottom) scrollToBottom();
-    }, [messages, streaming]);
+    }, [messages, streaming, error, replyFailure]);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
 
-    const renderMessages = () => {
-        if (error) {
-            return (
-                <Alert
-                    variant="destructive"
-                    className={cn('relative', styles['error-alert'])}
-                >
+    // Only the latest message can be edited, and not while a reply is coming.
+    const lastUserMessage = messages.findLast((m) => m.author === 'user' || m.type === 'separator');
+
+    // Problems are shown below the conversation, never in place of it.
+    const renderProblems = () => (
+        <>
+            {replyFailure && !isLoading && (
+                <Alert role="alert" variant="destructive" className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <AlertDescription className="min-w-0 flex-1 basis-60 break-words">
+                        <strong>The chatbot couldn&apos;t reply.</strong> {replyFailure.reason}
+                    </AlertDescription>
+                    {onRetryReply && <Button size="sm" variant="outline" onClick={onRetryReply}>Try again</Button>}
+                </Alert>
+            )}
+            {error && (
+                <Alert role="alert" variant="destructive" className={cn('relative mb-4 pr-10', styles['error-alert'])}>
                     <AlertDescription>{error}</AlertDescription>
                     <Button
                         variant="ghost"
@@ -216,9 +228,11 @@ const ChatMessages = ({
                         <CancelIcon fontSize="small" />
                     </Button>
                 </Alert>
-            );
-        }
+            )}
+        </>
+    );
 
+    const renderMessages = () => {
         if (messages.length === 0) {
             return (
                 <>
@@ -241,7 +255,7 @@ const ChatMessages = ({
 
         return (
             <>
-                {messages.map((message, index) => {
+                {messages.map((message) => {
                     if (message.type === 'separator') {
                         return (
                             <Divider key={message.id} className={styles['separator']}>
@@ -318,9 +332,9 @@ const ChatMessages = ({
                                         <Badge
                                             variant="outline"
                                             className={cn('mb-2', styles['status-chip'])}
-                                            title="The conversation ended before the chatbot finished this reply."
+                                            title="The conversation ended, or the connection failed, before the chatbot finished this reply."
                                         >
-                                            Cut off when the chat ended
+                                            Cut off before it finished
                                         </Badge>
                                     )}
                                     {/* Message content */}
@@ -387,7 +401,8 @@ const ChatMessages = ({
                                 onEditMessage &&
                                 canEditLastMessage &&
                                 canEditLastMessage() &&
-                                index === messages.length - 2 &&
+                                message === lastUserMessage &&
+                                !isLoading &&
                                 !message.isRestarted &&
                                 !editingMessageId && (
                                     <Button
@@ -450,6 +465,7 @@ const ChatMessages = ({
     return (
         <List className={styles['chat-content']}>
             {renderMessages()}
+            {renderProblems()}
             {/* Dummy div to scroll into view */}
             <div ref={messagesEndRef} />
         </List>
